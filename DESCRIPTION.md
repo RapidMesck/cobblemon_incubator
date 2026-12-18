@@ -99,8 +99,8 @@ Pasture -> Egg Incubator -> Chest
 ## Requirements
 
 - Minecraft 1.21.1
-- Cobblemon 1.8.0
-- Cobbreeding
+- Cobblemon 1.8.2
+- Cobbreeding 2.4.1+
 - Architectury API
 
 Fabric installations also require:

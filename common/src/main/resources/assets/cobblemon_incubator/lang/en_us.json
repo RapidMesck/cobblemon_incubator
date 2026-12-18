@@ -22,6 +22,7 @@
   "message.cobblemon_incubator.pc_full": "Your PC is full. The ready egg was moved to the output slot.",
   "message.cobblemon_incubator.breeding_scanner.use_on_pasture": "Use the Breeding Scanner on a Pasture Block.",
   "message.cobblemon_incubator.breeding_scanner.no_pasture": "Could not read that Pasture Block.",
+  "message.cobblemon_incubator.breeding_scanner.error": "An error occurred while scanning that pasture.",
   "message.cobblemon_incubator.breeding_scanner.no_cobbreeding": "Cobbreeding is not loaded, so egg previews are unavailable.",
   "message.cobblemon_incubator.breeding_scanner.not_enough_pokemon": "This pasture needs at least two Pokemon.",
   "message.cobblemon_incubator.breeding_scanner.none": "No possible Cobbreeding eggs found in this pasture.",

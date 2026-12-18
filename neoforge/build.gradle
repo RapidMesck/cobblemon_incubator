@@ -30,7 +30,7 @@ dependencies {
 
     modImplementation "com.cobblemon:neoforge:${rootProject.cobblemon_version}"
 
-    modRuntimeOnly files("libs/Cobbreeding-neoforge-2.2.2.jar")
+    modRuntimeOnly files("libs/Cobbreeding-neoforge-2.4.1.jar")
 
     implementation "thedarkcolour:kotlinforforge-neoforge:${rootProject.ktff_version}"
 

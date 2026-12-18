@@ -2,6 +2,8 @@ package com.nbp.cobblemon_incubator.item
 
 import com.cobblemon.mod.common.block.PastureBlock
 import com.cobblemon.mod.common.block.entity.PokemonPastureBlockEntity
+import com.cobblemon.mod.common.entity.pokemon.PokemonEntity
+import com.nbp.cobblemon_incubator.CobblemonIncubator
 import com.nbp.cobblemon_incubator.util.CobbreedingPreviewCompat
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
@@ -19,29 +21,56 @@ class BreedingScannerItem(properties: Properties) : Item(properties) {
         if (level.isClientSide) return InteractionResult.SUCCESS
         if (player !is ServerPlayer) return InteractionResult.PASS
 
-        val state = level.getBlockState(context.clickedPos)
-        val pastureBlock = state.block as? PastureBlock
-        if (pastureBlock == null) {
-            player.sendSystemMessage(
-                Component.translatable("message.cobblemon_incubator.breeding_scanner.use_on_pasture")
-                    .withStyle(ChatFormatting.YELLOW)
-            )
-            return InteractionResult.FAIL
-        }
+        try {
+            val clickedPos = context.clickedPos
+            val state = level.getBlockState(clickedPos)
+            val blockEntity = level.getBlockEntity(clickedPos)
 
-        val pasturePos = pastureBlock.getBasePosition(state, context.clickedPos)
-        val pastureEntity = level.getBlockEntity(pasturePos) as? PokemonPastureBlockEntity
-        if (pastureEntity == null) {
+            val pastureEntity = when {
+                blockEntity is PokemonPastureBlockEntity -> blockEntity
+                state.block is PastureBlock -> {
+                    val basePos = (state.block as PastureBlock).getBasePosition(state, clickedPos)
+                    level.getBlockEntity(basePos) as? PokemonPastureBlockEntity
+                }
+                else -> null
+            }
+
+            if (pastureEntity == null) {
+                player.sendSystemMessage(
+                    Component.translatable("message.cobblemon_incubator.breeding_scanner.use_on_pasture")
+                        .withStyle(ChatFormatting.YELLOW)
+                )
+                return InteractionResult.FAIL
+            }
+
+            val tetherings = try {
+                pastureEntity.tetheredPokemon.toList()
+            } catch (e: Throwable) {
+                CobblemonIncubator.logger.warn("Failed to read pasture tethered pokemon", e)
+                emptyList()
+            }
+
+            val pokemon = tetherings.mapNotNull { tethering ->
+                try {
+                    val entity = level.getEntity(tethering.entityId) as? PokemonEntity
+                    entity?.pokemon ?: tethering.getPokemon()
+                } catch (e: Throwable) {
+                    CobblemonIncubator.logger.debug("Failed to resolve pokemon for pasture tethering: ${tethering.pokemonId}", e)
+                    null
+                }
+            }
+
+            val report = CobbreedingPreviewCompat.buildReport(pokemon)
+            report.forEach(player::sendSystemMessage)
+            return InteractionResult.SUCCESS
+        } catch (e: Throwable) {
+            CobblemonIncubator.logger.error("Error using Breeding Scanner on pasture", e)
             player.sendSystemMessage(
-                Component.translatable("message.cobblemon_incubator.breeding_scanner.no_pasture")
+                Component.translatable("message.cobblemon_incubator.breeding_scanner.error")
                     .withStyle(ChatFormatting.RED)
             )
             return InteractionResult.FAIL
         }
-
-        val pokemon = pastureEntity.tetheredPokemon.mapNotNull { it.getPokemon() }
-        CobbreedingPreviewCompat.buildReport(pokemon).forEach(player::sendSystemMessage)
-        return InteractionResult.SUCCESS
     }
 
     override fun appendHoverText(

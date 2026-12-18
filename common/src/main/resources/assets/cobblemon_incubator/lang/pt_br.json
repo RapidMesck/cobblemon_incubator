@@ -22,6 +22,7 @@
   "message.cobblemon_incubator.pc_full": "Seu PC esta cheio. O ovo pronto foi enviado para o slot de saida.",
   "message.cobblemon_incubator.breeding_scanner.use_on_pasture": "Use o Scanner de Breeding em um Pasture Block.",
   "message.cobblemon_incubator.breeding_scanner.no_pasture": "Nao foi possivel ler esse Pasture Block.",
+  "message.cobblemon_incubator.breeding_scanner.error": "Ocorreu um erro ao escanear esse pasture.",
   "message.cobblemon_incubator.breeding_scanner.no_cobbreeding": "Cobbreeding nao esta carregado, entao a previsao de ovos esta indisponivel.",
   "message.cobblemon_incubator.breeding_scanner.not_enough_pokemon": "Este pasture precisa de pelo menos dois Pokemon.",
   "message.cobblemon_incubator.breeding_scanner.none": "Nenhum ovo possivel do Cobbreeding encontrado neste pasture.",

@@ -338,18 +338,21 @@ class EggIncubatorBlockEntity(pos: BlockPos, state: BlockState) :
 
         val owner = pcUpgradeOwner()
         val player = owner?.let { level.server?.playerList?.getPlayer(it) }
-        if (player is ServerPlayer && CobbreedingCompat.hatchToPc(player, owner, egg)) {
-            val pokemonName = CobbreedingCompat.getSpeciesDisplayName(egg)
-            player.sendSystemMessage(
-                Component.translatable(
-                    "message.cobblemon_incubator.sent_to_pc",
-                    pokemonName
+        if (player is ServerPlayer) {
+            val hatched = CobbreedingCompat.hatchToPc(player, owner, egg)
+            if (hatched != null) {
+                val pokemonName = CobbreedingCompat.getSpeciesDisplayName(hatched)
+                player.sendSystemMessage(
+                    Component.translatable(
+                        "message.cobblemon_incubator.sent_to_pc",
+                        pokemonName
+                    )
                 )
-            )
-            items[SLOT_INPUT] = ItemStack.EMPTY
-            updateBlockState()
-            setChanged()
-            return
+                items[SLOT_INPUT] = ItemStack.EMPTY
+                updateBlockState()
+                setChanged()
+                return
+            }
         }
 
         if (items[SLOT_OUTPUT].isEmpty) {

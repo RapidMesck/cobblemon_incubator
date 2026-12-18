@@ -61,7 +61,6 @@ object CobbreedingPreviewCompat {
         get() = getPossibleEggsMethod != null
 
     fun buildReport(pokemon: List<Pokemon>): List<Component> {
-        val previews = possibleEggs(pokemon)
         if (!available) {
             return listOf(
                 Component.translatable("message.cobblemon_incubator.breeding_scanner.no_cobbreeding")
@@ -74,6 +73,12 @@ object CobbreedingPreviewCompat {
                     .withStyle(ChatFormatting.YELLOW)
             )
         }
+
+        val previews = runCatching { possibleEggs(pokemon) }.getOrElse { e ->
+            CobblemonIncubator.logger.error("Failed to query Cobbreeding possible eggs", e)
+            emptyList()
+        }
+
         if (previews.isEmpty()) {
             return listOf(
                 Component.translatable("message.cobblemon_incubator.breeding_scanner.none")
@@ -81,16 +86,25 @@ object CobbreedingPreviewCompat {
             )
         }
 
-        return buildList {
-            add(
-                Component.translatable(
-                    "message.cobblemon_incubator.breeding_scanner.header",
-                    previews.size,
-                    previews.sumOf { it.parents.size }
-                ).withStyle(ChatFormatting.GOLD)
-            )
-            previews.sortedWith(compareBy({ it.form.species.nationalPokedexNumber }, { it.form.formOnlyShowdownId() }))
-                .forEach { preview ->
+        return runCatching {
+            buildList {
+                add(
+                    Component.translatable(
+                        "message.cobblemon_incubator.breeding_scanner.header",
+                        previews.size,
+                        previews.sumOf { it.parents.size }
+                    ).withStyle(ChatFormatting.GOLD)
+                )
+
+                val sortedPreviews = previews.sortedWith(
+                    compareBy<EggPreview> { runCatching { it.form.species.nationalPokedexNumber }.getOrNull() }
+                        .thenBy { runCatching { it.form.formOnlyShowdownId() }.getOrDefault("") }
+                )
+
+                val maxPreviews = 10
+                val maxPairsPerPreview = 4
+
+                sortedPreviews.take(maxPreviews).forEach { preview ->
                     add(
                         Component.translatable(
                             "message.cobblemon_incubator.breeding_scanner.egg",
@@ -98,7 +112,7 @@ object CobbreedingPreviewCompat {
                             preview.parents.size
                         ).withStyle(ChatFormatting.AQUA)
                     )
-                    preview.parents.forEachIndexed { index, parents ->
+                    preview.parents.take(maxPairsPerPreview).forEachIndexed { index, parents ->
                         add(Component.literal("  ${index + 1}. ${parentNames(parents)}").withStyle(ChatFormatting.WHITE))
                         ivSummary(parents).forEach { line ->
                             add(Component.literal("     ").append(line))
@@ -108,7 +122,27 @@ object CobbreedingPreviewCompat {
                         add(Component.literal("     ").append(ballSummary(parents)))
                         add(Component.literal("     ").append(movesSummary(preview.form, parents)))
                     }
+                    if (preview.parents.size > maxPairsPerPreview) {
+                        add(
+                            Component.literal("     ... and ${preview.parents.size - maxPairsPerPreview} more pair(s)")
+                                .withStyle(ChatFormatting.DARK_GRAY)
+                        )
+                    }
                 }
+
+                if (sortedPreviews.size > maxPreviews) {
+                    add(
+                        Component.literal("... and ${sortedPreviews.size - maxPreviews} more egg species/form(s)")
+                            .withStyle(ChatFormatting.DARK_GRAY)
+                    )
+                }
+            }
+        }.getOrElse { e ->
+            CobblemonIncubator.logger.error("Error generating breeding preview report", e)
+            listOf(
+                Component.translatable("message.cobblemon_incubator.breeding_scanner.error")
+                    .withStyle(ChatFormatting.RED)
+            )
         }
     }
 
@@ -122,7 +156,7 @@ object CobbreedingPreviewCompat {
         return entries.mapNotNull { entry ->
             val mapEntry = entry as? Map.Entry<*, *> ?: return@mapNotNull null
             val form = mapEntry.key as? FormData ?: return@mapNotNull null
-            val parents = (mapEntry.value as? List<*>)?.mapNotNull { pair ->
+            val parents = (mapEntry.value as? Iterable<*>)?.mapNotNull { pair ->
                 val kotlinPair = pair as? Pair<*, *> ?: return@mapNotNull null
                 val father = kotlinPair.first as? Pokemon ?: return@mapNotNull null
                 val mother = kotlinPair.second as? Pokemon ?: return@mapNotNull null
@@ -134,8 +168,10 @@ object CobbreedingPreviewCompat {
 
     private fun ivSummary(parents: Pair<Pokemon, Pokemon>): List<Component> {
         val (father, mother) = parents
-        val inheritedCount = if (father.heldItem().item == CobblemonItems.DESTINY_KNOT ||
-            mother.heldItem().item == CobblemonItems.DESTINY_KNOT
+        val fatherItem = runCatching { father.heldItem().item }.getOrNull()
+        val motherItem = runCatching { mother.heldItem().item }.getOrNull()
+        val inheritedCount = if (fatherItem == CobblemonItems.DESTINY_KNOT ||
+            motherItem == CobblemonItems.DESTINY_KNOT
         ) {
             5
         } else {
@@ -143,8 +179,8 @@ object CobbreedingPreviewCompat {
         }
 
         val powerItems = listOfNotNull(
-            powerItemToIV(father.heldItem().item)?.let { "F ${statLabel(it)}" },
-            powerItemToIV(mother.heldItem().item)?.let { "M ${statLabel(it)}" }
+            fatherItem?.let { powerItemToIV(it) }?.let { "F ${statLabel(it)}" },
+            motherItem?.let { powerItemToIV(it) }?.let { "M ${statLabel(it)}" }
         )
         val forced = if (powerItems.isEmpty()) {
             "first random"
@@ -152,7 +188,9 @@ object CobbreedingPreviewCompat {
             "first from ${powerItems.joinToString(" or ")}"
         }
         val parentValues = statOrder.map { stat ->
-            "${statLabel(stat)} ${father.ivs[stat] ?: 0}/${mother.ivs[stat] ?: 0}"
+            val fIv = runCatching { father.ivs[stat] }.getOrNull() ?: 0
+            val mIv = runCatching { mother.ivs[stat] }.getOrNull() ?: 0
+            "${statLabel(stat)} $fIv/$mIv"
         }
         return listOf(
             Component.empty()
@@ -171,113 +209,140 @@ object CobbreedingPreviewCompat {
 
     private fun natureSummary(parents: Pair<Pokemon, Pokemon>): Component {
         val everstoneParents = listOfNotNull(
-            parents.first.takeIf { it.heldItem().item == CobblemonItems.EVERSTONE },
-            parents.second.takeIf { it.heldItem().item == CobblemonItems.EVERSTONE }
+            parents.first.takeIf { runCatching { it.heldItem().item }.getOrNull() == CobblemonItems.EVERSTONE },
+            parents.second.takeIf { runCatching { it.heldItem().item }.getOrNull() == CobblemonItems.EVERSTONE }
         )
         if (everstoneParents.isEmpty()) {
+            val totalNatures = runCatching { Natures.all().size }.getOrDefault(25)
             return Component.empty()
                 .append(term("Nature", "tooltip.cobblemon_incubator.breeding_scanner.nature"))
-                .append(gray(": random (${Natures.all().size})"))
+                .append(gray(": random ($totalNatures)"))
+        }
+        val natureNames = everstoneParents.joinToString(" or ") { p ->
+            runCatching { displayName(p.nature.name.toString()) }.getOrDefault("Unknown")
         }
         return Component.empty()
             .append(term("Nature", "tooltip.cobblemon_incubator.breeding_scanner.nature"))
             .append(gray(": "))
             .append(term("Everstone", "tooltip.cobblemon_incubator.breeding_scanner.everstone"))
-            .append(gray(" (${everstoneParents.joinToString(" or ") { displayName(it.nature.name.toString()) }})"))
+            .append(gray(" ($natureNames)"))
     }
 
     private fun abilitySummary(form: FormData, parents: Pair<Pokemon, Pokemon>): Component {
-        val ancestor = if (isDitto(parents.second)) parents.first else parents.second
-        val oldAbility = ancestor.ability
-        if (oldAbility.forced && forcedAbilitiesEnabled()) {
-            return Component.empty()
-                .append(term("Ability", "tooltip.cobblemon_incubator.breeding_scanner.ability"))
-                .append(gray(": ${displayName(oldAbility.name)} (forced)"))
-        }
-
-        val priorityAndIndex = if (oldAbility.index >= 0) {
-            oldAbility.priority to oldAbility.index
-        } else {
-            val entry = ancestor.form.abilities.mapping.entries.firstOrNull { (_, abilities) ->
-                abilities.map { it.template }.contains(oldAbility.template)
+        return runCatching {
+            val ancestor = if (isDitto(parents.second)) parents.first else parents.second
+            val oldAbility = ancestor.ability
+            if (oldAbility.forced && forcedAbilitiesEnabled()) {
+                return@runCatching Component.empty()
+                    .append(term("Ability", "tooltip.cobblemon_incubator.breeding_scanner.ability"))
+                    .append(gray(": ${displayName(oldAbility.name)} (forced)"))
             }
-            entry?.let { it.key to it.value.map { ability -> ability.template }.indexOf(oldAbility.template) }
-                ?: (Priority.LOWEST to 0)
-        }
 
-        val (priority, index) = priorityAndIndex
-        val inheritedAbility = form.abilities.mapping[priority]?.getOrNull(index)?.template
-            ?: form.abilities.mapping[priority]?.firstOrNull()?.template
-            ?: form.abilities.mapping[Priority.LOWEST]?.firstOrNull()?.template
+            val priorityAndIndex = if (oldAbility.index >= 0) {
+                oldAbility.priority to oldAbility.index
+            } else {
+                val entry = ancestor.form.abilities.mapping.entries.firstOrNull { (_, abilities) ->
+                    abilities.map { it.template }.contains(oldAbility.template)
+                }
+                entry?.let { it.key to it.value.map { ability -> ability.template }.indexOf(oldAbility.template) }
+                    ?: (Priority.LOWEST to 0)
+            }
 
-        if (inheritedAbility == null) {
-            return Component.empty()
+            val (priority, index) = priorityAndIndex
+            val inheritedAbility = form.abilities.mapping[priority]?.getOrNull(index)?.template
+                ?: form.abilities.mapping[priority]?.firstOrNull()?.template
+                ?: form.abilities.mapping[Priority.LOWEST]?.firstOrNull()?.template
+                ?: form.abilities.firstOrNull()?.template
+
+            if (inheritedAbility == null) {
+                return@runCatching Component.empty()
+                    .append(term("Ability", "tooltip.cobblemon_incubator.breeding_scanner.ability"))
+                    .append(gray(": unknown"))
+            }
+
+            val remaining = if (hiddenAbilitiesEnabled()) {
+                form.abilities.mapping.values.flatten().map { it.template }
+            } else {
+                form.abilities.mapping.values.flatten().filterNot { it.priority == Priority.LOW }.map { it.template }
+            }.filterNot { it == inheritedAbility }.distinct()
+
+            val chance = if (priority == Priority.LOW) 60 else 80
+            val inheritedName = displayName(inheritedAbility.name)
+            if (remaining.isEmpty()) {
+                Component.empty()
+                    .append(term("Ability", "tooltip.cobblemon_incubator.breeding_scanner.ability"))
+                    .append(gray(": $inheritedName"))
+            } else {
+                val others = remaining.joinToString(", ") { displayName(it.name) }
+                Component.empty()
+                    .append(term("Ability", "tooltip.cobblemon_incubator.breeding_scanner.ability"))
+                    .append(gray(": $inheritedName ${chance}%; else $others"))
+            }
+        }.getOrElse { e ->
+            CobblemonIncubator.logger.debug("Failed to calculate ability summary", e)
+            Component.empty()
                 .append(term("Ability", "tooltip.cobblemon_incubator.breeding_scanner.ability"))
                 .append(gray(": unknown"))
-        }
-
-        val remaining = if (hiddenAbilitiesEnabled()) {
-            form.abilities.mapping.values.flatten().map { it.template }
-        } else {
-            form.abilities.mapping.values.flatten().filterNot { it.priority == Priority.LOW }.map { it.template }
-        }.filterNot { it == inheritedAbility }
-
-        val chance = if (priority == Priority.LOW) 60 else 80
-        val inheritedName = displayName(inheritedAbility.name)
-        return if (remaining.isEmpty()) {
-            Component.empty()
-                .append(term("Ability", "tooltip.cobblemon_incubator.breeding_scanner.ability"))
-                .append(gray(": $inheritedName"))
-        } else {
-            val others = remaining.joinToString(", ") { displayName(it.name) }
-            Component.empty()
-                .append(term("Ability", "tooltip.cobblemon_incubator.breeding_scanner.ability"))
-                .append(gray(": $inheritedName ${chance}%; else $others"))
         }
     }
 
     private fun ballSummary(parents: Pair<Pokemon, Pokemon>): Component {
-        var ball = parents.second.caughtBall
-        if (parents.first.species.name == parents.second.species.name) {
-            val fatherBall = normalizedBallName(parents.first)
-            val motherBall = normalizedBallName(parents.second)
-            return if (fatherBall == motherBall) {
-                Component.empty()
-                    .append(term("Ball", "tooltip.cobblemon_incubator.breeding_scanner.ball"))
-                    .append(gray(": $fatherBall"))
-            } else {
-                Component.empty()
-                    .append(term("Ball", "tooltip.cobblemon_incubator.breeding_scanner.ball"))
-                    .append(gray(": $fatherBall or $motherBall"))
+        return runCatching {
+            var ball = parents.second.caughtBall
+            if (parents.first.species.name.equals(parents.second.species.name, ignoreCase = true)) {
+                val fatherBall = normalizedBallName(parents.first)
+                val motherBall = normalizedBallName(parents.second)
+                return@runCatching if (fatherBall == motherBall) {
+                    Component.empty()
+                        .append(term("Ball", "tooltip.cobblemon_incubator.breeding_scanner.ball"))
+                        .append(gray(": $fatherBall"))
+                } else {
+                    Component.empty()
+                        .append(term("Ball", "tooltip.cobblemon_incubator.breeding_scanner.ball"))
+                        .append(gray(": $fatherBall or $motherBall"))
+                }
             }
+            if (isDitto(parents.second)) ball = parents.first.caughtBall
+            if (ball == PokeBalls.CHERISH_BALL || ball == PokeBalls.MASTER_BALL) ball = PokeBalls.POKE_BALL
+            Component.empty()
+                .append(term("Ball", "tooltip.cobblemon_incubator.breeding_scanner.ball"))
+                .append(gray(": ${displayName(ball.name.toString())}"))
+        }.getOrElse { e ->
+            CobblemonIncubator.logger.debug("Failed to calculate ball summary", e)
+            Component.empty()
+                .append(term("Ball", "tooltip.cobblemon_incubator.breeding_scanner.ball"))
+                .append(gray(": unknown"))
         }
-        if (parents.second.species.name == "Ditto") ball = parents.first.caughtBall
-        if (ball == PokeBalls.CHERISH_BALL || ball == PokeBalls.MASTER_BALL) ball = PokeBalls.POKE_BALL
-        return Component.empty()
-            .append(term("Ball", "tooltip.cobblemon_incubator.breeding_scanner.ball"))
-            .append(gray(": ${displayName(ball.name.toString())}"))
     }
 
     private fun movesSummary(child: FormData, parents: Pair<Pokemon, Pokemon>): Component {
-        val eggMoves = linkedSetOf<String>()
-        for (parent in listOf(parents.first, parents.second)) {
-            val accessible = parent.allAccessibleMoves.toMutableSet()
-            parent.moveSet.getMoves().forEach { accessible.add(it.template) }
-            accessible.filter { it in child.moves.eggMoves }.forEach { eggMoves.add(displayName(it.name)) }
-        }
-        if (child.species.name == "Pichu" &&
-            listOf(parents.first, parents.second).any { it.heldItem().item == CobblemonItems.LIGHT_BALL }
-        ) {
-            eggMoves.add("Volt Tackle")
-        }
-        return if (eggMoves.isEmpty()) {
+        return runCatching {
+            val eggMoves = linkedSetOf<String>()
+            val childEggMoves = runCatching { child.moves.eggMoves }.getOrDefault(emptyList())
+            for (parent in listOf(parents.first, parents.second)) {
+                val accessible = runCatching { parent.allAccessibleMoves.toMutableSet() }.getOrDefault(mutableSetOf())
+                runCatching { parent.moveSet.getMoves().forEach { accessible.add(it.template) } }
+                accessible.filter { it in childEggMoves }.forEach { eggMoves.add(displayName(it.name)) }
+            }
+            if (child.species.name.equals("pichu", ignoreCase = true) &&
+                listOf(parents.first, parents.second).any { runCatching { it.heldItem().item }.getOrNull() == CobblemonItems.LIGHT_BALL }
+            ) {
+                eggMoves.add("Volt Tackle")
+            }
+            if (eggMoves.isEmpty()) {
+                Component.empty()
+                    .append(term("Egg moves", "tooltip.cobblemon_incubator.breeding_scanner.egg_moves"))
+                    .append(gray(": none"))
+            } else {
+                Component.empty()
+                    .append(term("Egg moves", "tooltip.cobblemon_incubator.breeding_scanner.egg_moves"))
+                    .append(gray(": ${eggMoves.joinToString(", ")}"))
+            }
+        }.getOrElse { e ->
+            CobblemonIncubator.logger.debug("Failed to calculate moves summary", e)
             Component.empty()
                 .append(term("Egg moves", "tooltip.cobblemon_incubator.breeding_scanner.egg_moves"))
                 .append(gray(": none"))
-        } else {
-            Component.empty()
-                .append(term("Egg moves", "tooltip.cobblemon_incubator.breeding_scanner.egg_moves"))
-                .append(gray(": ${eggMoves.joinToString(", ")}"))
         }
     }
 
@@ -296,18 +361,26 @@ object CobbreedingPreviewCompat {
     }
 
     private fun pokemonName(pokemon: Pokemon): String {
-        return "${pokemon.getDisplayName().string} (${displayName(pokemon.gender.name.lowercase())})"
+        val name = runCatching { pokemon.getDisplayName().string }.getOrDefault("Pokemon")
+        val gender = runCatching { displayName(pokemon.gender.name.lowercase()) }.getOrDefault("Unknown")
+        return "$name ($gender)"
     }
 
     private fun eggName(form: FormData): String {
-        return if (form.name == "Normal") {
-            form.species.translatedName.string
+        val speciesName = runCatching { form.species.translatedName.string }.getOrNull()
+            ?: runCatching { form.species.name }.getOrDefault("Pokemon")
+        val formName = form.name
+        return if (formName.equals("Normal", ignoreCase = true) || formName.isBlank()) {
+            speciesName
         } else {
-            "${form.species.translatedName.string} ${form.name}"
+            "$speciesName $formName"
         }
     }
 
-    private fun isDitto(pokemon: Pokemon): Boolean = pokemon.species == PokemonSpecies.getByName("ditto")
+    private fun isDitto(pokemon: Pokemon): Boolean {
+        return pokemon.species.name.equals("ditto", ignoreCase = true) ||
+            pokemon.species == PokemonSpecies.getByName("ditto")
+    }
 
     private fun statLabel(stat: Stat): String = statLabels[stat] ?: stat.toString()
 

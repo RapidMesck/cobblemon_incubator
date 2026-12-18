@@ -5,8 +5,11 @@ import com.cobblemon.mod.common.api.events.CobblemonEvents
 import com.cobblemon.mod.common.api.events.pokemon.HatchEggEvent
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
+import com.cobblemon.mod.common.api.pokemon.feature.FlagSpeciesFeature
 import com.cobblemon.mod.common.api.pokemon.stats.Stats
+import com.cobblemon.mod.common.pokemon.FormData
 import com.cobblemon.mod.common.pokemon.Gender
+import com.cobblemon.mod.common.pokemon.Pokemon
 import com.nbp.cobblemon_incubator.CobblemonIncubator
 import net.minecraft.ChatFormatting
 import net.minecraft.core.component.DataComponents
@@ -46,6 +49,31 @@ object CobbreedingCompat {
                         PokemonProperties::class.java.isAssignableFrom(method.parameterTypes[0])
                 }
         }.getOrNull()
+    }
+
+    private val randomEggMethod: Method? by lazy {
+        runCatching {
+            Class.forName("ludichat.cobbreeding.EggUtilities")
+                .methods
+                .firstOrNull { method ->
+                    method.name == "randomEgg" && method.parameterTypes.isEmpty()
+                }
+        }.getOrNull()
+    }
+
+    fun isRandomEgg(properties: PokemonProperties?): Boolean {
+        return properties?.species.equals("random", ignoreCase = true)
+    }
+
+    private fun resolveRandomForm(): FormData? {
+        val fromCobbreeding = runCatching {
+            randomEggMethod?.invoke(null) as? FormData
+        }.onFailure {
+            CobblemonIncubator.logger.warn("Falha ao sortear especie aleatoria via Cobbreeding", it)
+        }.getOrNull()
+        if (fromCobbreeding != null) return fromCobbreeding
+
+        return runCatching { PokemonSpecies.random().standardForm }.getOrNull()
     }
 
     fun isEgg(stack: ItemStack): Boolean {
@@ -171,6 +199,48 @@ object CobbreedingCompat {
         }
     }
 
+    fun getSpeciesDisplayName(pokemon: Pokemon): Component {
+        val isShiny = pokemon.shiny
+        val baseName = pokemon.species.translatedName
+        val name = if (isShiny) Component.literal("★ ").append(baseName) else baseName
+        val tooltip = buildPokemonTooltip(pokemon)
+        return name.copy().withStyle { style ->
+            style
+                .withColor(if (isShiny) ChatFormatting.GOLD else ChatFormatting.GREEN)
+                .withUnderlined(true)
+                .withHoverEvent(HoverEvent(HoverEvent.Action.SHOW_TEXT, tooltip))
+        }
+    }
+
+    private fun buildPokemonTooltip(pokemon: Pokemon): Component {
+        val nature = nameComponent(pokemon.nature.name.toString())
+        val ability = nameComponent(pokemon.ability.name)
+        val ivs = pokemon.ivs
+
+        val builder = Component.empty()
+        if (pokemon.shiny) {
+            builder.append(Component.literal("★ Shiny").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+                .append("\n")
+        }
+        return builder
+            .append(Component.translatable("tooltip.cobblemon_incubator.nature", nature))
+            .append("\n")
+            .append(Component.translatable("tooltip.cobblemon_incubator.ability", ability))
+            .append("\n")
+            .append(
+                Component.translatable(
+                    "tooltip.cobblemon_incubator.ivs",
+                    ivs.getOrDefault(Stats.HP),
+                    ivs.getOrDefault(Stats.ATTACK),
+                    ivs.getOrDefault(Stats.DEFENCE),
+                    ivs.getOrDefault(Stats.SPECIAL_ATTACK),
+                    ivs.getOrDefault(Stats.SPECIAL_DEFENCE),
+                    ivs.getOrDefault(Stats.SPEED)
+                )
+            )
+            .withStyle(ChatFormatting.GRAY)
+    }
+
     private fun buildPokemonTooltip(properties: PokemonProperties): Component {
         val nature = nameComponent(properties.nature)
         val ability = nameComponent(properties.ability)
@@ -224,16 +294,36 @@ object CobbreedingCompat {
         return Component.literal(formatted)
     }
 
-    fun hatchToPc(player: ServerPlayer, ownerUuid: UUID, egg: ItemStack): Boolean {
-        val properties = extractProperties(egg) ?: return false
-        val species = properties.species ?: return false
-        if (species == "random" || PokemonSpecies.getByName(species) == null) return false
+    fun hatchToPc(player: ServerPlayer, ownerUuid: UUID, egg: ItemStack): Pokemon? {
+        val properties = extractProperties(egg) ?: return null
+        val rawSpecies = properties.species ?: return null
+        if (isRandomEgg(properties)) {
+            val randomForm = resolveRandomForm() ?: return null
+            properties.species = randomForm.species.showdownId()
+            properties.form = randomForm.formOnlyShowdownId()
+        } else if (PokemonSpecies.getByName(rawSpecies) == null && findSpecies(rawSpecies) == null) {
+            return null
+        }
 
         return runCatching {
             val pc = Cobblemon.storage.getPC(ownerUuid, player.registryAccess())
             if (pc.getFirstAvailablePosition() == null) {
                 player.sendSystemMessage(Component.translatable("message.cobblemon_incubator.pc_full"))
-                return@runCatching false
+                return@runCatching null
+            }
+
+            // Apply form aspects before creation (matches Cobbreeding's PokemonEgg.resolveForm)
+            val desiredForm = properties.form
+            val resolvedSpeciesId = properties.species
+            if (desiredForm != null && resolvedSpeciesId != null) {
+                val resolvedForm = findSpecies(resolvedSpeciesId)?.forms?.firstOrNull { form ->
+                    form.formOnlyShowdownId().equals(desiredForm, ignoreCase = true) ||
+                        form.name.equals(desiredForm, ignoreCase = true) ||
+                        form.name.replace(" ", "").equals(desiredForm.replace(" ", ""), ignoreCase = true)
+                }
+                resolvedForm?.aspects?.forEach { aspect ->
+                    properties.customProperties.add(FlagSpeciesFeature(aspect, true))
+                }
             }
 
             resolveGender(properties)
@@ -242,7 +332,6 @@ object CobbreedingCompat {
             pokemon.setFriendship(120)
 
             // Ensure form is preserved for datapack forms (e.g. Laser's Fakemon)
-            val desiredForm = properties.form
             if (desiredForm != null && !desiredForm.equals(pokemon.form.name, ignoreCase = true)) {
                 val resolved = pokemon.species.forms.firstOrNull { form ->
                     form.formOnlyShowdownId().equals(desiredForm, ignoreCase = true) ||
@@ -256,14 +345,14 @@ object CobbreedingCompat {
 
             if (!pc.add(pokemon)) {
                 player.sendSystemMessage(Component.translatable("message.cobblemon_incubator.pc_full"))
-                return@runCatching false
+                return@runCatching null
             }
             Cobblemon.playerDataManager.getPokedexData(ownerUuid).obtain(pokemon)
             CobblemonEvents.HATCH_EGG_POST.post(HatchEggEvent.Post(player, pokemon))
-            true
+            pokemon
         }.onFailure {
             CobblemonIncubator.logger.error("Falha ao chocar ovo para o PC", it)
-        }.getOrDefault(false)
+        }.getOrNull()
     }
 
     fun createFusedEgg(properties: PokemonProperties, timer: Int): ItemStack? {

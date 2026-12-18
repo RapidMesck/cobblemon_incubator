@@ -74,8 +74,8 @@ tasks.register("downloadCobbreeding") {
     def fabricLibsDir = file("fabric/libs")
     def neoforgeLibsDir = file("neoforge/libs")
 
-    def fabricJar = file("fabric/libs/Cobbreeding-fabric-2.2.2.jar")
-    def neoforgeJar = file("neoforge/libs/Cobbreeding-neoforge-2.2.2.jar")
+    def fabricJar = file("fabric/libs/Cobbreeding-fabric-2.4.1.jar")
+    def neoforgeJar = file("neoforge/libs/Cobbreeding-neoforge-2.4.1.jar")
 
     outputs.files(fabricJar, neoforgeJar)
 
@@ -84,17 +84,17 @@ tasks.register("downloadCobbreeding") {
         neoforgeLibsDir.mkdirs()
 
         if (!fabricJar.exists()) {
-            logger.lifecycle("Downloading Cobbreeding Fabric 2.2.2...")
+            logger.lifecycle("Downloading Cobbreeding Fabric 2.4.1...")
             ant.get(
-                src: "https://cdn.modrinth.com/data/ItmVb4zY/versions/RNbPHodv/Cobbreeding-fabric-2.2.2.jar",
+                src: "https://cdn.modrinth.com/data/ItmVb4zY/versions/QEX1BKMf/Cobbreeding-fabric-2.4.1.jar",
                 dest: fabricJar
             )
         }
 
         if (!neoforgeJar.exists()) {
-            logger.lifecycle("Downloading Cobbreeding NeoForge 2.2.2...")
+            logger.lifecycle("Downloading Cobbreeding NeoForge 2.4.1...")
             ant.get(
-                src: "https://cdn.modrinth.com/data/ItmVb4zY/versions/9bPk2DC3/Cobbreeding-neoforge-2.2.2.jar",
+                src: "https://cdn.modrinth.com/data/ItmVb4zY/versions/jzxflH2c/Cobbreeding-neoforge-2.4.1.jar",
                 dest: neoforgeJar
             )
         }

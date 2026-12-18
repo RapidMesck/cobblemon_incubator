@@ -347,6 +347,11 @@ class GeneFusionScreen(menu: GeneFusionMenu, inventory: Inventory, title: Compon
     }
 
     private fun updateModelWidget(properties: PokemonProperties?) {
+        if (CobbreedingCompat.isRandomEgg(properties)) {
+            modelKey = null
+            modelWidget = null
+            return
+        }
         val key = properties?.asString(" ")
         if (key == modelKey) return
         modelKey = key

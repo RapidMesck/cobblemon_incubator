@@ -10,8 +10,8 @@ PC delivery, and inventory automation.
 | --- | --- |
 | Minecraft | 1.21.1 |
 | Java | 21 |
-| Cobblemon | 1.8.0+1.21.1 |
-| Cobbreeding | Required |
+| Cobblemon | 1.8.2+1.21.1 |
+| Cobbreeding | 2.4.1+ |
 | Architectury API | 13.0.8 |
 | Fabric Loader | 0.17.0+ |
 | Fabric API | 0.116.6+1.21.1 |

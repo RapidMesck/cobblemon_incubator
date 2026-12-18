@@ -370,7 +370,7 @@ class EggIncubatorScreen(menu: EggIncubatorMenu, inventory: Inventory, title: Co
     }
 
     private fun updateModelWidget(properties: PokemonProperties?) {
-        if (!menu.showPokemonModel) {
+        if (!menu.showPokemonModel || CobbreedingCompat.isRandomEgg(properties)) {
             modelKey = null
             modelWidget = null
             return
