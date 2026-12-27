@@ -33,19 +33,18 @@ class EggPouchSavedData : SavedData() {
         return removed
     }
 
-    fun removeEgg(uuid: UUID, egg: ItemStack): Boolean {
+    /**
+     * Removes [stored], the exact instance held by this storage, and returns whether it was still there.
+     * Compares by identity because Cobbreeding patches [ItemStack.matches] to ignore the hatch timer, which
+     * makes different eggs look equal.
+     */
+    fun removeStoredEgg(uuid: UUID, stored: ItemStack): Boolean {
         val list = getEggs(uuid)
-        val cleanTarget = cleanForComparison(egg)
-        val iterator = list.iterator()
-        while (iterator.hasNext()) {
-            val item = iterator.next()
-            if (ItemStack.matches(cleanForComparison(item), cleanTarget)) {
-                iterator.remove()
-                setDirty()
-                return true
-            }
-        }
-        return false
+        val index = list.indexOfFirst { it === stored }
+        if (index < 0) return false
+        list.removeAt(index)
+        setDirty()
+        return true
     }
 
     fun cleanForComparison(stack: ItemStack): ItemStack {

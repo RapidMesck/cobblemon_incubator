@@ -39,6 +39,9 @@ class EggPouchMenu : AbstractContainerMenu {
     private val visibleContainer: Container
     val dataAccess: ContainerData
 
+    // Server only: the stored egg behind each visible slot. The visible container just holds display copies.
+    private val storedEggs = arrayOfNulls<ItemStack>(POUCH_SLOTS)
+
     var searchQuery: String = ""
         private set
     var scrollRow: Int = 0
@@ -164,13 +167,9 @@ class EggPouchMenu : AbstractContainerMenu {
 
         val startIndex = scrollRow * SLOTS_PER_ROW
         for (i in 0 until POUCH_SLOTS) {
-            val eggIndex = startIndex + i
-            val item = if (eggIndex in filteredEggs.indices) {
-                prepareEggForClient(filteredEggs[eggIndex])
-            } else {
-                ItemStack.EMPTY
-            }
-            visibleContainer.setItem(i, item)
+            val stored = filteredEggs.getOrNull(startIndex + i)
+            storedEggs[i] = stored
+            visibleContainer.setItem(i, stored?.let(::prepareEggForClient) ?: ItemStack.EMPTY)
         }
     }
 
@@ -230,62 +229,61 @@ class EggPouchMenu : AbstractContainerMenu {
         }
 
         if (slotId in 0 until POUCH_SLOTS && player is ServerPlayer) {
-            val oldItem = visibleContainer.getItem(slotId).copy()
-            val serverData = EggPouchSavedData.get(player.server)
-
-            if (clickType == ClickType.PICKUP) {
-                val carried = carried.copy()
-                if (carried.isEmpty && !oldItem.isEmpty) {
-                    // Pick up egg from pouch to cursor
-                    super.clicked(slotId, button, clickType, player)
-                    val clean = cleanEgg(oldItem)
-                    serverData.removeEgg(pouchUuid, clean)
-                    if (!player.containerMenu.carried.isEmpty) {
-                        player.containerMenu.carried = cleanEgg(player.containerMenu.carried)
-                    }
-                    updateHeldPouchCount(player, serverData.getEggCount(pouchUuid))
-                    refreshVisibleSlots()
-                    return
-                } else if (!carried.isEmpty && oldItem.isEmpty) {
-                    // Place egg from cursor into pouch
-                    if (CobbreedingCompat.isEgg(carried) && carried.item !is EggPouchItem) {
-                        super.clicked(slotId, button, clickType, player)
-                        val placed = visibleContainer.getItem(slotId)
-                        serverData.addEgg(pouchUuid, cleanEgg(placed))
-                        updateHeldPouchCount(player, serverData.getEggCount(pouchUuid))
-                        refreshVisibleSlots()
-                    }
-                    return
-                } else if (!carried.isEmpty && !oldItem.isEmpty) {
-                    // Swap egg
-                    if (CobbreedingCompat.isEgg(carried) && carried.item !is EggPouchItem) {
-                        super.clicked(slotId, button, clickType, player)
-                        val placed = visibleContainer.getItem(slotId)
-                        val cleanOld = cleanEgg(oldItem)
-                        serverData.removeEgg(pouchUuid, cleanOld)
-                        serverData.addEgg(pouchUuid, cleanEgg(placed))
-                        if (!player.containerMenu.carried.isEmpty) {
-                            player.containerMenu.carried = cleanEgg(player.containerMenu.carried)
-                        }
-                        updateHeldPouchCount(player, serverData.getEggCount(pouchUuid))
-                        refreshVisibleSlots()
+            // Vanilla would only change the display copies, so these clicks go through the storage instead
+            when (clickType) {
+                ClickType.PICKUP -> {
+                    if (button == 0 || button == 1) {
+                        exchangeEgg(player, slotId, carried) { carried = it }
                     }
                     return
                 }
-            } else if (clickType == ClickType.THROW) {
-                if (!oldItem.isEmpty) {
-                    super.clicked(slotId, button, clickType, player)
-                    val clean = cleanEgg(oldItem)
-                    serverData.removeEgg(pouchUuid, clean)
-                    updateHeldPouchCount(player, serverData.getEggCount(pouchUuid))
-                    refreshVisibleSlots()
+                ClickType.SWAP -> {
+                    if (button in 0 until Inventory.getSelectionSize() || button == Inventory.SLOT_OFFHAND) {
+                        val inventory = player.inventory
+                        exchangeEgg(player, slotId, inventory.getItem(button)) { inventory.setItem(button, it) }
+                    }
                     return
                 }
+                ClickType.THROW -> {
+                    if (carried.isEmpty) {
+                        exchangeEgg(player, slotId, ItemStack.EMPTY) { player.drop(it, true) }
+                    }
+                    return
+                }
+                ClickType.CLONE -> {
+                    if (player.hasInfiniteMaterials() && carried.isEmpty) {
+                        storedEggs[slotId]?.let { carried = it.copyWithCount(it.maxStackSize) }
+                    }
+                    return
+                }
+                else -> {}
             }
         }
 
         super.clicked(slotId, button, clickType, player)
     }
+
+    /**
+     * Stores [incoming] (if any) and hands the egg shown in [slotId] (if any) to [give], which must replace
+     * [incoming] at its source.
+     */
+    private fun exchangeEgg(player: ServerPlayer, slotId: Int, incoming: ItemStack, give: (ItemStack) -> Unit) {
+        if (!incoming.isEmpty && !slots[slotId].mayPlace(incoming)) return
+
+        val serverData = EggPouchSavedData.get(player.server)
+        val taken = storedEggs[slotId]?.takeIf { serverData.removeStoredEgg(pouchUuid, it) } ?: ItemStack.EMPTY
+        serverData.addEgg(pouchUuid, cleanEgg(incoming))
+        give(taken)
+        syncPouch(player, serverData)
+    }
+
+    private fun syncPouch(player: ServerPlayer, serverData: EggPouchSavedData) {
+        updateHeldPouchCount(player, serverData.getEggCount(pouchUuid))
+        refreshVisibleSlots()
+    }
+
+    // Dragging runs inside vanilla code that only knows the display copies, so eggs dropped that way would be lost
+    override fun canDragTo(slot: Slot): Boolean = slot !is PouchSlot && super.canDragTo(slot)
 
     override fun quickMoveStack(player: Player, index: Int): ItemStack {
         val slot = slots[index]
@@ -294,19 +292,23 @@ class EggPouchMenu : AbstractContainerMenu {
         val copy = stack.copy()
 
         if (index in 0 until POUCH_SLOTS) {
-            // Transfer egg from pouch to player inventory
-            val clean = cleanEgg(copy)
-            if (!moveItemStackTo(clean, POUCH_SLOTS, slots.size, true)) {
-                return ItemStack.EMPTY
-            }
-            slot.setByPlayer(ItemStack.EMPTY)
+            // Transfer egg from pouch to player inventory. Always returns EMPTY: the slot is refilled with the
+            // next egg, so vanilla's while-loop would otherwise empty the whole pouch in one click.
             if (player is ServerPlayer) {
                 val serverData = EggPouchSavedData.get(player.server)
-                serverData.removeEgg(pouchUuid, clean)
-                updateHeldPouchCount(player, serverData.getEggCount(pouchUuid))
-                refreshVisibleSlots()
+                val stored = storedEggs[index] ?: return ItemStack.EMPTY
+                if (serverData.getEggs(pouchUuid).any { it === stored }) {
+                    // moveItemStackTo shrinks the stack it is given, so work on a copy of the stored egg
+                    val moving = stored.copy()
+                    if (!moveItemStackTo(moving, POUCH_SLOTS, slots.size, true)) return ItemStack.EMPTY
+                    serverData.removeStoredEgg(pouchUuid, stored)
+                    serverData.addEgg(pouchUuid, moving)
+                }
+                syncPouch(player, serverData)
+            } else if (moveItemStackTo(cleanEgg(copy), POUCH_SLOTS, slots.size, true)) {
+                slot.setByPlayer(ItemStack.EMPTY)
             }
-            return clean
+            return ItemStack.EMPTY
         } else {
             // Transfer egg from player inventory to pouch
             if (!CobbreedingCompat.isEgg(stack) || stack.item is EggPouchItem) {
@@ -325,8 +327,7 @@ class EggPouchMenu : AbstractContainerMenu {
                 } else {
                     serverData.addEgg(pouchUuid, clean)
                 }
-                updateHeldPouchCount(player, serverData.getEggCount(pouchUuid))
-                refreshVisibleSlots()
+                syncPouch(player, serverData)
             }
             return copy
         }
