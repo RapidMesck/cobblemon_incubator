@@ -106,6 +106,13 @@ class StemCellSyringeItem(properties: Properties) : Item(properties) {
         tooltipFlag: TooltipFlag
     ) {
         super.appendHoverText(stack, context, tooltipComponents, tooltipFlag)
+        if (!IncubatorConfig.geneFusionEnabled) {
+            tooltipComponents.add(
+                Component.translatable("item.cobblemon_incubator.gene_fusion.disabled")
+                    .withStyle(ChatFormatting.RED)
+            )
+            return
+        }
         val charges = getCharges(stack)
 
         if (charges.isEmpty()) {

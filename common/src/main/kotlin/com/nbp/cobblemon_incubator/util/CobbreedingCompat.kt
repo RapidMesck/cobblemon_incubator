@@ -11,6 +11,7 @@ import com.cobblemon.mod.common.pokemon.FormData
 import com.cobblemon.mod.common.pokemon.Gender
 import com.cobblemon.mod.common.pokemon.Pokemon
 import com.nbp.cobblemon_incubator.CobblemonIncubator
+import com.nbp.cobblemon_incubator.config.IncubatorConfig
 import net.minecraft.ChatFormatting
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
@@ -154,6 +155,54 @@ object CobbreedingCompat {
     }
 
     fun resolveGenderName(properties: PokemonProperties): String? = resolveGender(properties)?.name
+
+    fun sanitizeForClientDisplay(
+        properties: PokemonProperties,
+        includeModel: Boolean = true
+    ): PokemonProperties? {
+        val resolvedGender = if (IncubatorConfig.displayGender) resolveGender(properties) else null
+        val includeSpeciesData = IncubatorConfig.displaySpecies || (includeModel && IncubatorConfig.displayPokemonModel)
+
+        val sanitized = PokemonProperties()
+        var hasAny = false
+
+        if (includeSpeciesData) {
+            if (!properties.species.isNullOrBlank()) {
+                sanitized.species = properties.species
+                hasAny = true
+            }
+            if (!properties.form.isNullOrBlank()) {
+                sanitized.form = properties.form
+            }
+            if (properties.shiny == true) {
+                sanitized.shiny = true
+            }
+            if (!properties.aspects.isNullOrEmpty()) {
+                sanitized.aspects = HashSet(properties.aspects)
+            }
+            if (!properties.pokeball.isNullOrBlank()) {
+                sanitized.pokeball = properties.pokeball
+            }
+        }
+        if (IncubatorConfig.displayNature && !properties.nature.isNullOrBlank()) {
+            sanitized.nature = properties.nature
+            hasAny = true
+        }
+        if (IncubatorConfig.displayAbility && !properties.ability.isNullOrBlank()) {
+            sanitized.ability = properties.ability
+            hasAny = true
+        }
+        if (IncubatorConfig.displayIvs && properties.ivs != null) {
+            sanitized.ivs = properties.ivs
+            hasAny = true
+        }
+        if (IncubatorConfig.displayGender && resolvedGender != null) {
+            sanitized.gender = resolvedGender
+            hasAny = true
+        }
+
+        return if (hasAny) sanitized else null
+    }
 
     private fun rollGender(properties: PokemonProperties): Gender? {
         val speciesId = properties.species ?: return null

@@ -124,12 +124,12 @@ class GeneFusionScreen(menu: GeneFusionMenu, inventory: Inventory, title: Compon
         fuseButton.active = canFuse
 
         val hasEgg = menu.eggCount >= 1
-        val natureOptions = if (hasEgg) menu.availableNatures() else emptyList()
-        val abilityOptions = if (hasEgg) menu.availableAbilities() else emptyList()
-        naturePrevButton.visible = natureOptions.size > 1
-        natureNextButton.visible = natureOptions.size > 1
-        abilityPrevButton.visible = abilityOptions.size > 1
-        abilityNextButton.visible = abilityOptions.size > 1
+        val natureOptions = if (hasEgg && menu.showNature) menu.availableNatures() else emptyList()
+        val abilityOptions = if (hasEgg && menu.showAbility) menu.availableAbilities() else emptyList()
+        naturePrevButton.visible = menu.showNature && natureOptions.size > 1
+        natureNextButton.visible = menu.showNature && natureOptions.size > 1
+        abilityPrevButton.visible = menu.showAbility && abilityOptions.size > 1
+        abilityNextButton.visible = menu.showAbility && abilityOptions.size > 1
     }
 
     override fun renderBg(guiGraphics: GuiGraphics, partialTick: Float, mouseX: Int, mouseY: Int) {
@@ -150,16 +150,25 @@ class GeneFusionScreen(menu: GeneFusionMenu, inventory: Inventory, title: Compon
             textureHeight = TEXTURE_HEIGHT
         )
 
-        blitk(
-            matrixStack = guiGraphics.pose(),
-            texture = portraitBackgroundResource,
-            x = bgX + PORTRAIT_X,
-            y = bgY + PORTRAIT_Y,
-            width = PORTRAIT_SIZE,
-            height = PORTRAIT_SIZE
-        )
-
-        modelWidget?.render(guiGraphics, mouseX, mouseY, partialTick)
+        if (menu.showPokemonModel) {
+            blitk(
+                matrixStack = guiGraphics.pose(),
+                texture = portraitBackgroundResource,
+                x = bgX + PORTRAIT_X,
+                y = bgY + PORTRAIT_Y,
+                width = PORTRAIT_SIZE,
+                height = PORTRAIT_SIZE
+            )
+            modelWidget?.render(guiGraphics, mouseX, mouseY, partialTick)
+        } else {
+            guiGraphics.fill(
+                bgX + PORTRAIT_X,
+                bgY + PORTRAIT_Y,
+                bgX + PORTRAIT_X + PORTRAIT_SIZE,
+                bgY + PORTRAIT_Y + PORTRAIT_SIZE,
+                0xFF2F2F2F.toInt()
+            )
+        }
 
         renderDnaProgress(guiGraphics)
     }
@@ -171,9 +180,11 @@ class GeneFusionScreen(menu: GeneFusionMenu, inventory: Inventory, title: Compon
         renderChargeInfo(guiGraphics)
 
         val properties = previewProperties()
-        if (properties == null) {
-            drawPcText(guiGraphics, Component.translatable("gui.cobblemon_incubator.no_egg"), -33F, 12F, shadow = true)
-        } else {
+        if (menu.eggCount < 1) {
+            if (menu.hasAnyDisplayEnabled) {
+                drawPcText(guiGraphics, Component.translatable("gui.cobblemon_incubator.no_egg"), -33F, 12F, shadow = true)
+            }
+        } else if (menu.showSpecies && properties != null) {
             val isShiny = properties.shiny == true
             val name = displayName(properties.species)
             val titleText = if (isShiny) Component.literal("★ $name") else Component.literal(name)
@@ -183,53 +194,59 @@ class GeneFusionScreen(menu: GeneFusionMenu, inventory: Inventory, title: Compon
 
         renderSelectors(guiGraphics)
 
-        val previewIvs = menu.previewIvs()
-        if (previewIvs != null) {
-            renderIvChart(guiGraphics, previewIvs)
-        } else if (previewProperties() != null) {
-            drawPcText(
-                guiGraphics,
-                Component.translatable("gui.cobblemon_incubator.ivs_unknown"),
-                IV_CHART_CENTER_X,
-                IV_CHART_CENTER_Y + 18F,
-                centered = true,
-                colour = 0xB8B8B8
-            )
+        if (menu.showIvs) {
+            val previewIvs = menu.previewIvs()
+            if (previewIvs != null) {
+                renderIvChart(guiGraphics, previewIvs)
+            } else if (menu.eggCount >= 1) {
+                drawPcText(
+                    guiGraphics,
+                    Component.translatable("gui.cobblemon_incubator.ivs_unknown"),
+                    IV_CHART_CENTER_X,
+                    IV_CHART_CENTER_Y + 18F,
+                    centered = true,
+                    colour = 0xB8B8B8
+                )
+            }
         }
     }
 
     private fun renderSelectors(guiGraphics: GuiGraphics) {
         if (menu.eggCount < 1) return
 
-        val selectedNature = menu.getSelectedNature()
-        val natureText = if (selectedNature.isNotEmpty()) displayName(selectedNature) else I18n.get("gui.cobblemon_incubator.value.any")
-        val natureColor =
-            if (selectedNature.isNotEmpty() && menu.availableNatures().isNotEmpty()) 0xFFFFFF else 0xB8B8B8
+        if (menu.showNature) {
+            val selectedNature = menu.getSelectedNature()
+            val natureText = if (selectedNature.isNotEmpty()) displayName(selectedNature) else I18n.get("gui.cobblemon_incubator.value.any")
+            val natureColor =
+                if (selectedNature.isNotEmpty() && menu.availableNatures().isNotEmpty()) 0xFFFFFF else 0xB8B8B8
 
-        val selectedAbility = menu.getSelectedAbility()
-        val abilityText = if (selectedAbility.isNotEmpty()) displayName(selectedAbility) else I18n.get("gui.cobblemon_incubator.value.any")
-        val abilityColor =
-            if (selectedAbility.isNotEmpty() && menu.availableAbilities().isNotEmpty()) 0xFFFFFF else 0xB8B8B8
+            drawSmallText(guiGraphics, Component.translatable("gui.cobblemon_incubator.label.nature"), NATURE_TEXT_X, NATURE_LABEL_Y, centered = true)
+            drawSmallText(
+                guiGraphics,
+                Component.literal(natureText.fit(13)),
+                NATURE_TEXT_X,
+                NATURE_VALUE_Y,
+                centered = true,
+                colour = natureColor
+            )
+        }
 
-        drawSmallText(guiGraphics, Component.translatable("gui.cobblemon_incubator.label.nature"), NATURE_TEXT_X, NATURE_LABEL_Y, centered = true)
-        drawSmallText(
-            guiGraphics,
-            Component.literal(natureText.fit(13)),
-            NATURE_TEXT_X,
-            NATURE_VALUE_Y,
-            centered = true,
-            colour = natureColor
-        )
+        if (menu.showAbility) {
+            val selectedAbility = menu.getSelectedAbility()
+            val abilityText = if (selectedAbility.isNotEmpty()) displayName(selectedAbility) else I18n.get("gui.cobblemon_incubator.value.any")
+            val abilityColor =
+                if (selectedAbility.isNotEmpty() && menu.availableAbilities().isNotEmpty()) 0xFFFFFF else 0xB8B8B8
 
-        drawSmallText(guiGraphics, Component.translatable("gui.cobblemon_incubator.label.ability"), ABILITY_TEXT_X, ABILITY_LABEL_Y, centered = true)
-        drawSmallText(
-            guiGraphics,
-            Component.literal(abilityText.fit(13)),
-            ABILITY_TEXT_X,
-            ABILITY_VALUE_Y,
-            centered = true,
-            colour = abilityColor
-        )
+            drawSmallText(guiGraphics, Component.translatable("gui.cobblemon_incubator.label.ability"), ABILITY_TEXT_X, ABILITY_LABEL_Y, centered = true)
+            drawSmallText(
+                guiGraphics,
+                Component.literal(abilityText.fit(13)),
+                ABILITY_TEXT_X,
+                ABILITY_VALUE_Y,
+                centered = true,
+                colour = abilityColor
+            )
+        }
     }
 
     private fun renderDnaProgress(guiGraphics: GuiGraphics) {
@@ -256,6 +273,21 @@ class GeneFusionScreen(menu: GeneFusionMenu, inventory: Inventory, title: Compon
 
     private fun renderChargeInfo(guiGraphics: GuiGraphics) {
         val required = menu.requiredCharge
+        if (!menu.showSpecies) {
+            if (menu.eggCount < 1 || required <= 0) return
+            val charge = menu.syringeCharge
+            val color = if (charge >= required) 0x55FF55 else 0xFF5555
+            drawSmallText(
+                guiGraphics,
+                Component.literal("$charge / $required"),
+                titleLabelX.toFloat(),
+                titleLabelY + 20F,
+                centered = true,
+                colour = color
+            )
+            return
+        }
+
         val types = eggTypes() ?: return
 
         val syringe = menu.slots[GeneFusionBlockEntity.SLOT_SYRINGE].item
@@ -347,7 +379,7 @@ class GeneFusionScreen(menu: GeneFusionMenu, inventory: Inventory, title: Compon
     }
 
     private fun updateModelWidget(properties: PokemonProperties?) {
-        if (CobbreedingCompat.isRandomEgg(properties)) {
+        if (!menu.showPokemonModel || CobbreedingCompat.isRandomEgg(properties)) {
             modelKey = null
             modelWidget = null
             return

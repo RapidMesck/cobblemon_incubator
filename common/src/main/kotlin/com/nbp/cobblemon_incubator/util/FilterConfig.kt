@@ -87,17 +87,17 @@ data class FilterConfig(
         return species != null || nature != null || ability != null || gender != null || minPerfectIvs != null || ivRules.isNotEmpty()
     }
 
-    fun enabledOnly(): FilterConfig {
+    fun enabledOnly(mask: Int = IncubatorConfig.filterMask): FilterConfig {
         return copy(
-            species = species.takeIf { IncubatorConfig.speciesFilterEnabled },
-            nature = nature.takeIf { IncubatorConfig.natureFilterEnabled },
-            ability = ability.takeIf { IncubatorConfig.abilityFilterEnabled },
-            gender = gender.takeIf { IncubatorConfig.genderFilterEnabled },
-            minPerfectIvs = minPerfectIvs.takeIf { IncubatorConfig.minPerfectIvsFilterEnabled },
-            ivRules = if (IncubatorConfig.ivFilterEnabled) ivRules else emptyMap(),
+            species = species.takeIf { IncubatorConfig.enabled(mask, IncubatorConfig.FILTER_SPECIES) },
+            nature = nature.takeIf { IncubatorConfig.enabled(mask, IncubatorConfig.FILTER_NATURE) },
+            ability = ability.takeIf { IncubatorConfig.enabled(mask, IncubatorConfig.FILTER_ABILITY) },
+            gender = gender.takeIf { IncubatorConfig.enabled(mask, IncubatorConfig.FILTER_GENDER) },
+            minPerfectIvs = minPerfectIvs.takeIf { IncubatorConfig.enabled(mask, IncubatorConfig.FILTER_MIN_PERFECT_IVS) },
+            ivRules = if (IncubatorConfig.enabled(mask, IncubatorConfig.FILTER_IVS)) ivRules else emptyMap(),
             rejectAction = if (
-                !IncubatorConfig.rejectActionFilterEnabled ||
-                (rejectAction == RejectAction.DELETE && !IncubatorConfig.deleteRejectedEggsEnabled)
+                !IncubatorConfig.enabled(mask, IncubatorConfig.FILTER_REJECT_ACTION) ||
+                (rejectAction == RejectAction.DELETE && !IncubatorConfig.enabled(mask, IncubatorConfig.FILTER_DELETE_REJECT_ACTION))
             ) {
                 RejectAction.OUTPUT
             } else {

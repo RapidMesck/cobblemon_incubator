@@ -5,10 +5,18 @@ import com.cobblemon.mod.common.api.events.battles.BattleVictoryEvent
 import com.nbp.cobblemon_incubator.command.FillSyringeCommand
 import com.nbp.cobblemon_incubator.config.IncubatorConfig
 import com.nbp.cobblemon_incubator.item.StemCellSyringeItem
+import com.nbp.cobblemon_incubator.network.ModNetwork
 import com.nbp.cobblemon_incubator.registry.ModRegistries
 import com.nbp.cobblemon_incubator.util.CobbreedingCompat
 import dev.architectury.event.events.common.CommandRegistrationEvent
+import dev.architectury.event.events.common.LifecycleEvent
+import dev.architectury.event.events.common.PlayerEvent
+import dev.architectury.registry.ReloadListenerRegistry
+import dev.architectury.utils.GameInstance
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.server.packs.PackType
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener
 import net.minecraft.world.item.ItemStack
 import org.slf4j.LoggerFactory
 import kotlin.math.roundToInt
@@ -21,7 +29,7 @@ object CobblemonIncubator {
     fun init() {
         IncubatorConfig.load()
         ModRegistries.register()
-        com.nbp.cobblemon_incubator.network.ModNetwork.register()
+        ModNetwork.register()
         registerEvents()
         registerCommands()
         logger.info("Cobblemon Incubator loaded!")
@@ -34,6 +42,22 @@ object CobblemonIncubator {
     }
 
     private fun registerEvents() {
+        LifecycleEvent.SERVER_STARTING.register { _ ->
+            IncubatorConfig.load()
+        }
+        ReloadListenerRegistry.register(
+            PackType.SERVER_DATA,
+            ResourceManagerReloadListener { _ ->
+                IncubatorConfig.load()
+                GameInstance.getServer()?.let { server ->
+                    ModNetwork.sendConfigToAll(server)
+                }
+            },
+            ResourceLocation.fromNamespaceAndPath(MOD_ID, "config")
+        )
+        PlayerEvent.PLAYER_JOIN.register { player ->
+            ModNetwork.sendConfigToPlayer(player)
+        }
         CobblemonEvents.BATTLE_VICTORY.subscribe { event ->
             handleBattleVictory(event)
         }
@@ -43,6 +67,8 @@ object CobblemonIncubator {
     }
 
     private fun handleBattleVictory(event: BattleVictoryEvent) {
+        if (!IncubatorConfig.geneFusionEnabled) return
+
         val playerActors =
             event.winners.filter { it.type == com.cobblemon.mod.common.api.battles.model.actor.ActorType.PLAYER }
         if (playerActors.isEmpty()) return

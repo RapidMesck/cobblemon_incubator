@@ -2,6 +2,7 @@ package com.nbp.cobblemon_incubator.menu
 
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties
 import com.nbp.cobblemon_incubator.blockentity.GeneFusionBlockEntity
+import com.nbp.cobblemon_incubator.config.IncubatorConfig
 import com.nbp.cobblemon_incubator.registry.ModRegistries
 import com.nbp.cobblemon_incubator.util.CobbreedingCompat
 import net.minecraft.core.BlockPos
@@ -72,10 +73,20 @@ class GeneFusionMenu : AbstractContainerMenu {
 
     val selectedNatureIndex: Int get() = data.get(0)
     val selectedAbilityIndex: Int get() = data.get(1)
-    val syringeCharge: Int get() = data.get(2)
-    val requiredCharge: Int get() = data.get(3)
-    val fusionStatus: Int get() = data.get(4)
-    val eggCount: Int get() = data.get(5)
+    val syringeCharge: Int get() = (data.get(2) and 0xFFFF) or ((data.get(3) and 0xFFFF) shl 16)
+    val requiredCharge: Int get() = (data.get(4) and 0xFFFF) or ((data.get(5) and 0xFFFF) shl 16)
+    val fusionStatus: Int get() = data.get(6)
+    val eggCount: Int get() = data.get(7)
+    val displayMask: Int get() = IncubatorConfig.resolveSyncedMask(data.get(8), IncubatorConfig.displayMask)
+
+    val showPokemonModel: Boolean get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_MODEL)
+    val showSpecies: Boolean get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_SPECIES)
+    val showNature: Boolean get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_NATURE)
+    val showAbility: Boolean get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_ABILITY)
+    val showIvs: Boolean get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_IVS)
+    val hasAnyDisplayEnabled: Boolean
+        get() = showPokemonModel || showSpecies || showNature || showAbility || showIvs ||
+            IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_GENDER)
 
     private fun eggItems(): List<ItemStack> =
         (GeneFusionBlockEntity.SLOT_EGG_START..GeneFusionBlockEntity.SLOT_EGG_END).map { container.getItem(it) }
@@ -93,12 +104,14 @@ class GeneFusionMenu : AbstractContainerMenu {
     fun getSelectedNature(): String = availableNatures().getOrNull(selectedNatureIndex) ?: ""
     fun getSelectedAbility(): String = availableAbilities().getOrNull(selectedAbilityIndex) ?: ""
 
-    override fun stillValid(player: Player): Boolean = container.stillValid(player)
+    override fun stillValid(player: Player): Boolean =
+        IncubatorConfig.geneFusionEnabled && container.stillValid(player)
 
     override fun clickMenuButton(player: Player, id: Int): Boolean {
         val be = container as? GeneFusionBlockEntity ?: return false
         return when (id) {
             0 -> {
+                if (!showNature) return false
                 val natures = be.availableNatures()
                 if (natures.isEmpty()) return false
                 val current = be.getSelectedNature()
@@ -108,6 +121,7 @@ class GeneFusionMenu : AbstractContainerMenu {
             }
 
             1 -> {
+                if (!showNature) return false
                 val natures = be.availableNatures()
                 if (natures.isEmpty()) return false
                 val current = be.getSelectedNature()
@@ -117,6 +131,7 @@ class GeneFusionMenu : AbstractContainerMenu {
             }
 
             2 -> {
+                if (!showAbility) return false
                 val abilities = be.availableAbilities()
                 if (abilities.isEmpty()) return false
                 val current = be.getSelectedAbility()
@@ -126,6 +141,7 @@ class GeneFusionMenu : AbstractContainerMenu {
             }
 
             3 -> {
+                if (!showAbility) return false
                 val abilities = be.availableAbilities()
                 if (abilities.isEmpty()) return false
                 val current = be.getSelectedAbility()

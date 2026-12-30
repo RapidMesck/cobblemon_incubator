@@ -15,12 +15,14 @@ import net.minecraft.world.level.Level
 class PcUpgradeItem(properties: Properties) : Item(properties) {
     override fun use(level: Level, player: Player, usedHand: InteractionHand): InteractionResultHolder<ItemStack> {
         val stack = player.getItemInHand(usedHand)
+        if (!IncubatorConfig.pcUpgradeEnabled) {
+            if (!level.isClientSide) {
+                player.sendSystemMessage(Component.translatable("item.cobblemon_incubator.upgrade.disabled"))
+            }
+            return InteractionResultHolder.fail(stack)
+        }
         if (level.isClientSide) {
             return InteractionResultHolder.sidedSuccess(stack, true)
-        }
-        if (!IncubatorConfig.pcUpgradeEnabled) {
-            player.sendSystemMessage(Component.translatable("item.cobblemon_incubator.upgrade.disabled"))
-            return InteractionResultHolder.fail(stack)
         }
         stack.set(ModRegistries.PC_UPGRADE_OWNER_UUID.get(), player.uuid.toString())
         stack.set(ModRegistries.PC_UPGRADE_OWNER_NAME.get(), player.gameProfile.name)

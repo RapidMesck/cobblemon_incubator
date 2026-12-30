@@ -45,6 +45,7 @@ class EggPouchScreen(
     private lateinit var depositButton: Button
     private var isDraggingScroller = false
     private var scrollOffset = 0.0f
+    private var lastDisplayMask = -1
 
     private val displayTitle: Component
         get() {
@@ -76,12 +77,13 @@ class EggPouchScreen(
             setBordered(false)
             setTextColor(0xFFFFFF)
             setHint(Component.translatable(if (menu.isAdvanced) "gui.cobblemon_incubator.pouch.search_advanced_hint" else "gui.cobblemon_incubator.pouch.search_hint").withStyle(ChatFormatting.DARK_GRAY))
-            setTooltip(Tooltip.create(Component.translatable(if (menu.isAdvanced) "gui.cobblemon_incubator.pouch.search_advanced_tooltip" else "gui.cobblemon_incubator.pouch.search_tooltip")))
             setResponder { query ->
                 ModNetwork.sendToServer(EggPouchActionPacket(0, query))
             }
         }
         addRenderableWidget(searchBox)
+        lastDisplayMask = -1
+        syncSearchControls()
 
         depositButton = Button.builder(Component.translatable("gui.cobblemon_incubator.pouch.deposit")) {
             Minecraft.getInstance().gameMode?.handleInventoryButtonClick(menu.containerId, EggPouchMenu.BUTTON_DEPOSIT_ALL)
@@ -91,7 +93,39 @@ class EggPouchScreen(
         addRenderableWidget(depositButton)
     }
 
+    private fun syncSearchControls() {
+        val currentMask = menu.displayMask
+        if (currentMask == lastDisplayMask) return
+        lastDisplayMask = currentMask
+
+        val enabled = menu.searchEnabled
+        searchBox.visible = enabled
+        searchBox.active = enabled
+        if (!enabled) {
+            searchBox.setFocused(false)
+            searchBox.setTooltip(null)
+            return
+        }
+
+        if (!menu.isAdvanced) {
+            searchBox.setTooltip(Tooltip.create(Component.translatable("gui.cobblemon_incubator.pouch.search_tooltip")))
+        } else {
+            val lines = searchGuideLines(includeHeader = false)
+            if (lines.isEmpty()) {
+                searchBox.setTooltip(null)
+            } else {
+                val combined = Component.empty()
+                lines.forEachIndexed { index, line ->
+                    if (index > 0) combined.append("\n")
+                    combined.append(line)
+                }
+                searchBox.setTooltip(Tooltip.create(combined))
+            }
+        }
+    }
+
     override fun render(guiGraphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
+        syncSearchControls()
         super.render(guiGraphics, mouseX, mouseY, partialTick)
         renderTooltip(guiGraphics, mouseX, mouseY)
     }
@@ -105,9 +139,11 @@ class EggPouchScreen(
         guiGraphics.blit(CONTAINER_BACKGROUND, left, top + 126, 0, 126, 176, 96)
 
         // Search box inset background (left + 54 to left + 118)
-        guiGraphics.fill(left + 54, top + 3, left + 118, top + 15, 0xFF373737.toInt())
-        guiGraphics.fill(left + 55, top + 4, left + 117, top + 14, 0xFF8B8B8B.toInt())
-        guiGraphics.fill(left + 55, top + 4, left + 116, top + 13, 0xFF000000.toInt())
+        if (menu.searchEnabled) {
+            guiGraphics.fill(left + 54, top + 3, left + 118, top + 15, 0xFF373737.toInt())
+            guiGraphics.fill(left + 55, top + 4, left + 117, top + 14, 0xFF8B8B8B.toInt())
+            guiGraphics.fill(left + 55, top + 4, left + 116, top + 13, 0xFF000000.toInt())
+        }
 
         // Scrollbar track
         val trackX = left + 175
@@ -124,7 +160,7 @@ class EggPouchScreen(
         guiGraphics.blitSprite(scrollerSprite, trackX + 1, thumbY, SCROLLER_WIDTH, SCROLLER_HEIGHT)
 
         // Info guide tab above container for Advanced Pouch
-        if (menu.isAdvanced) {
+        if (menu.isAdvanced && menu.searchEnabled) {
             val infoX = left + 157
             val infoY = (top - INFO_TAB_HEIGHT).coerceAtLeast(1)
             val infoH = top - infoY
@@ -172,9 +208,11 @@ class EggPouchScreen(
             val properties = CobbreedingCompat.extractProperties(eggStack)
             if (properties != null) {
                 if (!menu.isAdvanced) {
-                    renderBasicTooltip(guiGraphics, properties, mouseX, mouseY)
-                    return
-                } else {
+                    if (menu.showSpecies) {
+                        renderBasicTooltip(guiGraphics, properties, mouseX, mouseY)
+                        return
+                    }
+                } else if (menu.hasAnyPouchDisplayEnabled) {
                     renderAdvancedTooltip(guiGraphics, properties, eggStack, mouseX, mouseY)
                     return
                 }
@@ -210,21 +248,25 @@ class EggPouchScreen(
     ) {
         val lines = mutableListOf<Component>()
         val speciesId = properties.species
-        val species = speciesId?.let { PokemonSpecies.getByName(it) }
-        val isShiny = properties.shiny == true
-        val name = species?.translatedName ?: Component.literal(formatName(speciesId))
+        val species = if (menu.showSpecies) speciesId?.let { PokemonSpecies.getByName(it) } else null
+        val isShiny = menu.showSpecies && properties.shiny == true
 
         // Title line
-        val title = if (isShiny) {
-            Component.literal("★ ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
-                .append(name.copy().withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+        val title = if (menu.showSpecies) {
+            val name = species?.translatedName ?: Component.literal(formatName(speciesId))
+            if (isShiny) {
+                Component.literal("★ ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                    .append(name.copy().withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+            } else {
+                name.copy().withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
+            }
         } else {
-            name.copy().withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
+            eggStack.hoverName.copy().withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD)
         }
         lines.add(title)
 
         // Types
-        if (species != null) {
+        if (menu.showSpecies && species != null) {
             val types = species.types.map { it.displayName }
             if (types.isNotEmpty()) {
                 val typeComp = Component.translatable("gui.cobblemon_incubator.pouch.types").withStyle(ChatFormatting.GRAY).append(": ")
@@ -237,55 +279,63 @@ class EggPouchScreen(
         }
 
         // Nature & Ability
-        val natureName = formatName(properties.nature)
-        lines.add(
-            Component.translatable("tooltip.cobblemon_incubator.nature", natureName)
-                .withStyle(ChatFormatting.GRAY)
-        )
+        if (menu.showNature) {
+            val natureName = formatName(properties.nature)
+            lines.add(
+                Component.translatable("tooltip.cobblemon_incubator.nature", natureName)
+                    .withStyle(ChatFormatting.GRAY)
+            )
+        }
 
-        val abilityName = formatName(properties.ability)
-        lines.add(
-            Component.translatable("tooltip.cobblemon_incubator.ability", abilityName)
-                .withStyle(ChatFormatting.GRAY)
-        )
+        if (menu.showAbility) {
+            val abilityName = formatName(properties.ability)
+            lines.add(
+                Component.translatable("tooltip.cobblemon_incubator.ability", abilityName)
+                    .withStyle(ChatFormatting.GRAY)
+            )
+        }
 
         // Gender
-        val gender = CobbreedingCompat.resolveGender(properties)
-        if (gender != null) {
-            val genderComp = Component.translatable("gui.cobblemon_incubator.filter.gender.value", gender.name.lowercase().replaceFirstChar { it.uppercase() })
-            lines.add(genderComp.withStyle(when (gender.name) {
-                "MALE" -> ChatFormatting.BLUE
-                "FEMALE" -> ChatFormatting.LIGHT_PURPLE
-                else -> ChatFormatting.GRAY
-            }))
+        if (menu.showGender) {
+            val gender = CobbreedingCompat.resolveGender(properties)
+            if (gender != null) {
+                val genderComp = Component.translatable("gui.cobblemon_incubator.filter.gender.value", gender.name.lowercase().replaceFirstChar { it.uppercase() })
+                lines.add(genderComp.withStyle(when (gender.name) {
+                    "MALE" -> ChatFormatting.BLUE
+                    "FEMALE" -> ChatFormatting.LIGHT_PURPLE
+                    else -> ChatFormatting.GRAY
+                }))
+            }
         }
 
         // IVs
-        val ivs = properties.ivs
-        if (ivs != null) {
-            val hp = ivs.getOrDefault(Stats.HP)
-            val atk = ivs.getOrDefault(Stats.ATTACK)
-            val def = ivs.getOrDefault(Stats.DEFENCE)
-            val spa = ivs.getOrDefault(Stats.SPECIAL_ATTACK)
-            val spd = ivs.getOrDefault(Stats.SPECIAL_DEFENCE)
-            val spe = ivs.getOrDefault(Stats.SPEED)
+        if (menu.showIvs) {
+            val ivs = properties.ivs
+            if (ivs != null) {
+                val hp = ivs.getOrDefault(Stats.HP)
+                val atk = ivs.getOrDefault(Stats.ATTACK)
+                val def = ivs.getOrDefault(Stats.DEFENCE)
+                val spa = ivs.getOrDefault(Stats.SPECIAL_ATTACK)
+                val spd = ivs.getOrDefault(Stats.SPECIAL_DEFENCE)
+                val spe = ivs.getOrDefault(Stats.SPEED)
 
-            lines.add(
-                Component.literal("HP ").withStyle(ChatFormatting.DARK_GRAY)
-                    .append(formatIv(hp)).append(" ")
-                    .append(Component.literal("Atk ").withStyle(ChatFormatting.DARK_GRAY))
-                    .append(formatIv(atk)).append(" ")
-                    .append(Component.literal("Def ").withStyle(ChatFormatting.DARK_GRAY))
-                    .append(formatIv(def))
-            )
-            lines.add(
-                Component.literal("SpA ").withStyle(ChatFormatting.DARK_GRAY)
-                    .append(formatIv(spa)).append(" ")
-                    .append(Component.literal("SpD ").withStyle(ChatFormatting.DARK_GRAY))
-                    .append(formatIv(spd)).append(" ")
-                    .append(Component.literal("Spe ").withStyle(ChatFormatting.DARK_GRAY))
-                    .append(formatIv(spe))
-            )
+                lines.add(
+                    Component.literal("HP ").withStyle(ChatFormatting.DARK_GRAY)
+                        .append(formatIv(hp)).append(" ")
+                        .append(Component.literal("Atk ").withStyle(ChatFormatting.DARK_GRAY))
+                        .append(formatIv(atk)).append(" ")
+                        .append(Component.literal("Def ").withStyle(ChatFormatting.DARK_GRAY))
+                        .append(formatIv(def))
+                )
+                lines.add(
+                    Component.literal("SpA ").withStyle(ChatFormatting.DARK_GRAY)
+                        .append(formatIv(spa)).append(" ")
+                        .append(Component.literal("SpD ").withStyle(ChatFormatting.DARK_GRAY))
+                        .append(formatIv(spd)).append(" ")
+                        .append(Component.literal("Spe ").withStyle(ChatFormatting.DARK_GRAY))
+                        .append(formatIv(spe))
+                )
+            }
         }
 
         // Hatch timer if available
@@ -346,7 +396,7 @@ class EggPouchScreen(
                 return true
             }
         } else if (button == 1) {
-            if (searchBox.isMouseOver(mouseX, mouseY)) {
+            if (searchBox.visible && searchBox.isMouseOver(mouseX, mouseY)) {
                 searchBox.value = ""
                 return true
             }
@@ -355,7 +405,7 @@ class EggPouchScreen(
     }
 
     override fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
-        if (searchBox.isFocused) {
+        if (searchBox.visible && searchBox.isFocused) {
             if (keyCode == 256) {
                 onClose()
                 return true
@@ -370,27 +420,46 @@ class EggPouchScreen(
     }
 
     private fun isInfoHovered(mouseX: Double, mouseY: Double): Boolean {
-        if (!menu.isAdvanced) return false
+        if (!menu.isAdvanced || !menu.searchEnabled) return false
         val infoX = leftPos + 157
         val infoY = (topPos - INFO_TAB_HEIGHT).coerceAtLeast(1)
         return mouseX >= infoX && mouseX < infoX + INFO_TAB_WIDTH && mouseY >= infoY && mouseY < topPos
     }
 
+    private fun searchGuideLines(includeHeader: Boolean): List<Component> {
+        return buildList {
+            if (includeHeader) {
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.title").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.subtitle").withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC))
+            }
+            if (menu.showSpecies) {
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.species").withStyle(ChatFormatting.WHITE))
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.type").withStyle(ChatFormatting.YELLOW))
+            }
+            if (menu.showAbility) {
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.ability").withStyle(ChatFormatting.GREEN))
+            }
+            if (menu.showNature) {
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.nature").withStyle(ChatFormatting.LIGHT_PURPLE))
+            }
+            if (menu.showGender) {
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.gender").withStyle(ChatFormatting.BLUE))
+            }
+            if (menu.showIvs) {
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.ivs_min").withStyle(ChatFormatting.GOLD))
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.ivs_stat").withStyle(ChatFormatting.RED))
+            }
+            if (menu.showSpecies) {
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.shiny").withStyle(ChatFormatting.YELLOW))
+            }
+            if (includeHeader && menu.showSpecies && menu.showIvs) {
+                add(Component.translatable("gui.cobblemon_incubator.pouch.guide.example").withStyle(ChatFormatting.DARK_AQUA, ChatFormatting.ITALIC))
+            }
+        }
+    }
+
     private fun renderSearchGuideTooltip(guiGraphics: GuiGraphics, mouseX: Int, mouseY: Int) {
-        val lines = listOf(
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.title").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.subtitle").withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.species").withStyle(ChatFormatting.WHITE),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.type").withStyle(ChatFormatting.YELLOW),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.ability").withStyle(ChatFormatting.GREEN),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.nature").withStyle(ChatFormatting.LIGHT_PURPLE),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.gender").withStyle(ChatFormatting.BLUE),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.ivs_min").withStyle(ChatFormatting.GOLD),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.ivs_stat").withStyle(ChatFormatting.RED),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.shiny").withStyle(ChatFormatting.YELLOW),
-            Component.translatable("gui.cobblemon_incubator.pouch.guide.example").withStyle(ChatFormatting.DARK_AQUA, ChatFormatting.ITALIC)
-        )
-        guiGraphics.renderComponentTooltip(font, lines, mouseX, mouseY)
+        guiGraphics.renderComponentTooltip(font, searchGuideLines(includeHeader = true), mouseX, mouseY)
     }
 
     override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int): Boolean {

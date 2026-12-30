@@ -39,7 +39,7 @@ class GeneFusionBlockEntity(pos: BlockPos, state: BlockState) :
         const val SLOT_OUTPUT = 6
         const val SLOT_SYRINGE = 7
         const val CONTAINER_SIZE = 8
-        const val DATA_COUNT = 6
+        const val DATA_COUNT = 9
 
         val STATS_ORDER =
             listOf(Stats.HP, Stats.ATTACK, Stats.DEFENCE, Stats.SPECIAL_ATTACK, Stats.SPECIAL_DEFENCE, Stats.SPEED)
@@ -80,10 +80,13 @@ class GeneFusionBlockEntity(pos: BlockPos, state: BlockState) :
             return when (index) {
                 0 -> availableNatures().indexOf(selectedNature).coerceAtLeast(0)
                 1 -> availableAbilities().indexOf(selectedAbility).coerceAtLeast(0)
-                2 -> syringeChargeForTypes()
-                3 -> requiredCharge()
-                4 -> fusionStatus()
-                5 -> eggCount()
+                2 -> syringeChargeForTypes() and 0xFFFF
+                3 -> syringeChargeForTypes() ushr 16
+                4 -> requiredCharge() and 0xFFFF
+                5 -> requiredCharge() ushr 16
+                6 -> fusionStatus()
+                7 -> eggCount()
+                8 -> IncubatorConfig.syncedDisplayMask
                 else -> 0
             }
         }
@@ -286,7 +289,9 @@ class GeneFusionBlockEntity(pos: BlockPos, state: BlockState) :
 
         var changed = false
         for (i in SLOT_EGG_START..SLOT_EGG_END) {
-            val resolved = CobbreedingCompat.extractProperties(items[i])?.asString(" ") ?: ""
+            val resolved = CobbreedingCompat.extractProperties(items[i])
+                ?.let { CobbreedingCompat.sanitizeForClientDisplay(it, includeModel = true) }
+                ?.asString(" ") ?: ""
             if (syncedEggProperties[i] != resolved) {
                 syncedEggProperties[i] = resolved
                 changed = true

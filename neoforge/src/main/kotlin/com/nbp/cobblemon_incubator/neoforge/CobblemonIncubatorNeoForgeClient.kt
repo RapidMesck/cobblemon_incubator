@@ -12,6 +12,7 @@ import thedarkcolour.kotlinforforge.neoforge.forge.MOD_BUS
 
 class CobblemonIncubatorNeoForgeClient {
     init {
+        CobblemonIncubatorClient.registerClientEvents()
         MOD_BUS.addListener(this::onClientSetup)
         MOD_BUS.addListener(this::registerMenuScreens)
     }

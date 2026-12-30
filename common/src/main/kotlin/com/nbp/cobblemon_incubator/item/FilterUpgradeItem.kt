@@ -42,11 +42,13 @@ class FilterUpgradeItem(properties: Properties) : Item(properties) {
             combined.append(part)
         }
         tooltipComponents.add(combined.withStyle(ChatFormatting.AQUA))
-        tooltipComponents.add(
-            Component.translatable(
-                "item.cobblemon_incubator.filter_upgrade.reject",
-                config.rejectAction.component()
-            ).withStyle(ChatFormatting.DARK_GRAY)
-        )
+        if (IncubatorConfig.rejectActionFilterEnabled) {
+            tooltipComponents.add(
+                Component.translatable(
+                    "item.cobblemon_incubator.filter_upgrade.reject",
+                    config.rejectAction.component()
+                ).withStyle(ChatFormatting.DARK_GRAY)
+            )
+        }
     }
 }

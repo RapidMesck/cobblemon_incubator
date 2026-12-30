@@ -3,6 +3,7 @@ package com.nbp.cobblemon_incubator.util
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies
 import com.cobblemon.mod.common.api.pokemon.stats.Stat
 import com.cobblemon.mod.common.api.pokemon.stats.Stats
+import com.nbp.cobblemon_incubator.config.IncubatorConfig
 import net.minecraft.world.item.ItemStack
 
 object EggPouchSearchFilter {
@@ -23,10 +24,16 @@ object EggPouchSearchFilter {
 
     private val STAT_IV_REGEX = Regex("""^iv:(hp|atk|attack|def|defence|defense|spa|spatk|spd|spdef|spe|speed)(>=|<=|=|>|<)(\d+)$""")
 
-    fun matches(egg: ItemStack, query: String, isAdvanced: Boolean): Boolean {
+    fun matches(
+        egg: ItemStack,
+        query: String,
+        isAdvanced: Boolean,
+        displayMask: Int = IncubatorConfig.displayMask
+    ): Boolean {
         val cleanQuery = query.trim().lowercase()
         if (cleanQuery.isEmpty()) return true
 
+        val showSpecies = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_SPECIES)
         val properties = CobbreedingCompat.extractProperties(egg) ?: return false
         val speciesId = properties.species ?: ""
         val species = PokemonSpecies.species.firstOrNull {
@@ -38,6 +45,7 @@ object EggPouchSearchFilter {
         val translatedName = species?.translatedName?.string?.lowercase().orEmpty()
 
         if (!isAdvanced) {
+            if (!showSpecies) return false
             val terms = cleanQuery.split(" ").filter { it.isNotBlank() }
             return terms.all { term ->
                 speciesName.contains(term) || translatedName.contains(term)
@@ -46,7 +54,7 @@ object EggPouchSearchFilter {
 
         val terms = cleanQuery.split(" ").filter { it.isNotBlank() }
         return terms.all { term ->
-            matchAdvancedTerm(term, properties, species, speciesName, translatedName)
+            matchAdvancedTerm(term, properties, species, speciesName, translatedName, displayMask)
         }
     }
 
@@ -55,10 +63,18 @@ object EggPouchSearchFilter {
         properties: com.cobblemon.mod.common.api.pokemon.PokemonProperties,
         species: com.cobblemon.mod.common.pokemon.Species?,
         speciesName: String,
-        translatedName: String
+        translatedName: String,
+        displayMask: Int
     ): Boolean {
+        val showSpecies = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_SPECIES)
+        val showAbility = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_ABILITY)
+        val showNature = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_NATURE)
+        val showGender = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_GENDER)
+        val showIvs = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_IVS)
+
         // Elemental Type
         if (term.startsWith("t:") || term.startsWith("type:")) {
+            if (!showSpecies) return false
             val target = term.substringAfter(':')
             val types = species?.types?.map { it.name.lowercase() } ?: emptyList()
             return types.any { it.contains(target) }
@@ -66,6 +82,7 @@ object EggPouchSearchFilter {
 
         // Ability
         if (term.startsWith("a:") || term.startsWith("ability:")) {
+            if (!showAbility) return false
             val target = term.substringAfter(':').replace("_", " ")
             val ability = properties.ability?.lowercase()?.replace("_", " ").orEmpty()
             return ability.contains(target)
@@ -73,6 +90,7 @@ object EggPouchSearchFilter {
 
         // Nature
         if (term.startsWith("n:") || term.startsWith("nature:")) {
+            if (!showNature) return false
             val target = term.substringAfter(':').replace("_", " ")
             val nature = properties.nature?.lowercase()?.replace("_", " ").orEmpty()
             return nature.contains(target)
@@ -80,6 +98,7 @@ object EggPouchSearchFilter {
 
         // Gender
         if (term.startsWith("g:") || term.startsWith("gender:")) {
+            if (!showGender) return false
             val target = term.substringAfter(':')
             val gender = CobbreedingCompat.resolveGenderName(properties)?.lowercase().orEmpty()
             return gender.startsWith(target)
@@ -87,14 +106,17 @@ object EggPouchSearchFilter {
 
         // Shiny
         if (term == "shiny" || term == "shiny:true" || term == "s:true" || term == "s:shiny") {
+            if (!showSpecies) return false
             return properties.shiny == true
         }
         if (term == "!shiny" || term == "shiny:false" || term == "s:false") {
+            if (!showSpecies) return false
             return properties.shiny != true
         }
 
         // Perfect IV count: e.g. "5iv", "6iv", "0iv"
         if (term.endsWith("iv") && term.length > 2 && term.dropLast(2).all { it.isDigit() }) {
+            if (!showIvs) return false
             val min = term.dropLast(2).toIntOrNull() ?: return false
             val ivs = properties.ivs ?: return false
             val perfectCount = FilterConfig.STATS.count { ivs.getOrDefault(it.stat) == 31 }
@@ -103,6 +125,7 @@ object EggPouchSearchFilter {
 
         // IV min count: "iv>=5", "iv=6"
         if (term.startsWith("iv>=") || term.startsWith("iv=")) {
+            if (!showIvs) return false
             val min = term.substringAfter('=').toIntOrNull() ?: return false
             val ivs = properties.ivs ?: return false
             val perfectCount = FilterConfig.STATS.count { ivs.getOrDefault(it.stat) == 31 }
@@ -112,6 +135,7 @@ object EggPouchSearchFilter {
         // Specific Stat IV: e.g. iv:hp=31, iv:atk<=0, iv:spe>=30
         val statMatch = STAT_IV_REGEX.matchEntire(term)
         if (statMatch != null) {
+            if (!showIvs) return false
             val statKey = statMatch.groupValues[1]
             val op = statMatch.groupValues[2]
             val value = statMatch.groupValues[3].toIntOrNull() ?: return false
@@ -129,6 +153,7 @@ object EggPouchSearchFilter {
         }
 
         // Default: Species search
+        if (!showSpecies) return false
         return speciesName.contains(term) || translatedName.contains(term)
     }
 }

@@ -406,6 +406,7 @@ class EggIncubatorBlockEntity(pos: BlockPos, state: BlockState) :
     }
 
     private fun pushEggToAdjacentGeneFusion(level: Level, pos: BlockPos) {
+        if (!IncubatorConfig.geneFusionEnabled) return
         val egg = items[SLOT_INPUT]
         if (egg.isEmpty) return
 
@@ -479,10 +480,8 @@ class EggIncubatorBlockEntity(pos: BlockPos, state: BlockState) :
         if (level.isClientSide) return
 
         val props = CobbreedingCompat.extractProperties(items[SLOT_INPUT])
-        if (props != null) {
-            CobbreedingCompat.resolveGender(props)
-        }
-        val resolved = props?.asString(" ") ?: ""
+        val sanitized = props?.let { CobbreedingCompat.sanitizeForClientDisplay(it, includeModel = true) }
+        val resolved = sanitized?.asString(" ") ?: ""
         if (resolved != syncedEggProperties) {
             syncedEggProperties = resolved
             level.sendBlockUpdated(worldPosition, blockState, blockState, 2)

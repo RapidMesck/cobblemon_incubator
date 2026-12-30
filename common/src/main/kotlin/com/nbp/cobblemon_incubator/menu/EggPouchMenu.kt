@@ -1,5 +1,6 @@
 package com.nbp.cobblemon_incubator.menu
 
+import com.nbp.cobblemon_incubator.config.IncubatorConfig
 import com.nbp.cobblemon_incubator.item.EggPouchItem
 import com.nbp.cobblemon_incubator.registry.ModRegistries
 import com.nbp.cobblemon_incubator.storage.EggPouchSavedData
@@ -55,7 +56,7 @@ class EggPouchMenu : AbstractContainerMenu {
         buffer.readBoolean(),
         buffer.readEnum(InteractionHand::class.java),
         SimpleContainer(POUCH_SLOTS),
-        SimpleContainerData(3)
+        SimpleContainerData(4)
     )
 
     // Server-side constructor
@@ -72,7 +73,7 @@ class EggPouchMenu : AbstractContainerMenu {
         isAdvanced,
         hand,
         SimpleContainer(POUCH_SLOTS),
-        SimpleContainerData(3)
+        SimpleContainerData(4)
     )
 
     private constructor(
@@ -129,8 +130,39 @@ class EggPouchMenu : AbstractContainerMenu {
     val totalEggsCount: Int
         get() = dataAccess.get(2)
 
+    val displayMask: Int
+        get() = IncubatorConfig.resolveSyncedMask(dataAccess.get(3), IncubatorConfig.displayMask)
+
+    val showSpecies: Boolean
+        get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_SPECIES)
+
+    val showNature: Boolean
+        get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_NATURE)
+
+    val showAbility: Boolean
+        get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_ABILITY)
+
+    val showGender: Boolean
+        get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_GENDER)
+
+    val showIvs: Boolean
+        get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_IVS)
+
+    val hasAnyPouchDisplayEnabled: Boolean
+        get() = showSpecies || showNature || showAbility || showGender || showIvs
+
+    val searchEnabled: Boolean
+        get() = if (isAdvanced) hasAnyPouchDisplayEnabled else showSpecies
+
     val maxScrollRows: Int
         get() = maxOf(0, (filteredCount + SLOTS_PER_ROW - 1) / SLOTS_PER_ROW - VISIBLE_ROWS)
+
+    override fun broadcastChanges() {
+        if (playerInventory.player is ServerPlayer) {
+            dataAccess.set(3, IncubatorConfig.syncedDisplayMask)
+        }
+        super.broadcastChanges()
+    }
 
     override fun stillValid(player: Player): Boolean {
         val held = player.getItemInHand(hand)
@@ -164,6 +196,7 @@ class EggPouchMenu : AbstractContainerMenu {
         dataAccess.set(0, filteredEggs.size)
         dataAccess.set(1, scrollRow)
         dataAccess.set(2, allEggs.size)
+        dataAccess.set(3, IncubatorConfig.syncedDisplayMask)
 
         val startIndex = scrollRow * SLOTS_PER_ROW
         for (i in 0 until POUCH_SLOTS) {
@@ -178,11 +211,16 @@ class EggPouchMenu : AbstractContainerMenu {
         val props = CobbreedingCompat.extractProperties(item)
         if (props != null) {
             val timer = CobbreedingCompat.getTimer(item)
-            val gender = CobbreedingCompat.resolveGenderName(props)
-            CustomData.update(DataComponents.CUSTOM_DATA, item) { tag ->
-                tag.putString("PouchEggProps", props.asString(" "))
-                if (timer != null) tag.putInt("PouchEggTimer", timer)
-                if (gender != null) tag.putString("PouchEggGender", gender)
+            val sanitized = CobbreedingCompat.sanitizeForClientDisplay(props, includeModel = false)
+            val gender = sanitized?.gender?.name
+            if (sanitized != null || timer != null) {
+                CustomData.update(DataComponents.CUSTOM_DATA, item) { tag ->
+                    if (sanitized != null) {
+                        tag.putString("PouchEggProps", sanitized.asString(" "))
+                    }
+                    if (timer != null) tag.putInt("PouchEggTimer", timer)
+                    if (gender != null) tag.putString("PouchEggGender", gender)
+                }
             }
         }
         return item

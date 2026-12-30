@@ -109,6 +109,9 @@ class EggIncubatorMenu : AbstractContainerMenu {
     val showGender: Boolean
         get() = IncubatorConfig.enabled(displayMask, IncubatorConfig.DISPLAY_GENDER)
 
+    val hasAnyDisplayEnabled: Boolean
+        get() = showPokemonModel || showSpecies || showNature || showAbility || showIvs || showGender
+
     val speciesFilterEnabled: Boolean
         get() = IncubatorConfig.enabled(filterMask, IncubatorConfig.FILTER_SPECIES)
 
@@ -133,8 +136,20 @@ class EggIncubatorMenu : AbstractContainerMenu {
     val deleteRejectActionEnabled: Boolean
         get() = IncubatorConfig.enabled(filterMask, IncubatorConfig.FILTER_DELETE_REJECT_ACTION)
 
+    val hasAnyFilterEnabled: Boolean
+        get() = IncubatorConfig.hasAnyFilterEnabled(filterMask)
+
+    val speedUpgradeEnabled: Boolean
+        get() = IncubatorConfig.enabled(upgradeMask, IncubatorConfig.UPGRADE_SPEED)
+
+    val pcUpgradeEnabled: Boolean
+        get() = IncubatorConfig.enabled(upgradeMask, IncubatorConfig.UPGRADE_PC)
+
     val filterUpgradeEnabled: Boolean
         get() = IncubatorConfig.enabled(upgradeMask, IncubatorConfig.UPGRADE_FILTER)
+
+    val analyseUpgradeEnabled: Boolean
+        get() = IncubatorConfig.enabled(upgradeMask, IncubatorConfig.UPGRADE_ANALYSE)
 
     val inputStack: ItemStack
         get() = slots[EggIncubatorBlockEntity.SLOT_INPUT].item
@@ -149,7 +164,7 @@ class EggIncubatorMenu : AbstractContainerMenu {
         }
 
     val filterConfig: FilterConfig
-        get() = if (filterStack.isEmpty) FilterConfig() else FilterConfig.fromStack(filterStack).enabledOnly()
+        get() = if (filterStack.isEmpty) FilterConfig() else FilterConfig.fromStack(filterStack).enabledOnly(filterMask)
 
     override fun stillValid(player: Player): Boolean = container.stillValid(player)
 
@@ -175,7 +190,7 @@ class EggIncubatorMenu : AbstractContainerMenu {
             in 5000..5999 -> current.setGenderByIndex(id - 5000)
             in 6000..6999 -> current.setMinPerfectIvsByIndex(id - 6000)
             else -> return false
-        }.enabledOnly()
+        }.enabledOnly(filterMask)
         FilterConfig.save(filter, next)
         container.setChanged()
         broadcastChanges()
@@ -203,7 +218,7 @@ class EggIncubatorMenu : AbstractContainerMenu {
             ) {
                 return ItemStack.EMPTY
             }
-        } else if (UpgradeSlot.isUpgrade(stack)) {
+        } else if (isUpgradeAllowed(stack)) {
             if (!moveItemStackTo(
                     stack,
                     EggIncubatorBlockEntity.SLOT_UPGRADE_START,
@@ -227,7 +242,7 @@ class EggIncubatorMenu : AbstractContainerMenu {
     }
 
     private fun findFilterStack(): ItemStack? {
-        if (!IncubatorConfig.filterUpgradeEnabled) return null
+        if (!filterUpgradeEnabled) return null
         for (slot in EggIncubatorBlockEntity.SLOT_UPGRADE_START..EggIncubatorBlockEntity.SLOT_UPGRADE_END) {
             val stack = container.getItem(slot)
             if (stack.`is`(ModRegistries.FILTER_UPGRADE.get())) return stack
@@ -235,9 +250,16 @@ class EggIncubatorMenu : AbstractContainerMenu {
         return null
     }
 
+    private fun isUpgradeAllowed(stack: ItemStack): Boolean {
+        return (speedUpgradeEnabled && stack.`is`(ModRegistries.SPEED_UPGRADE.get())) ||
+            (pcUpgradeEnabled && stack.`is`(ModRegistries.PC_UPGRADE.get())) ||
+            (filterUpgradeEnabled && stack.`is`(ModRegistries.FILTER_UPGRADE.get())) ||
+            (analyseUpgradeEnabled && stack.`is`(ModRegistries.ANALYSE_UPGRADE.get()))
+    }
+
     private fun filterActionAllowed(id: Int): Boolean {
         return when (id) {
-            0 -> true
+            0 -> hasAnyFilterEnabled
             1 -> speciesFilterEnabled
             2, 3 -> natureFilterEnabled
             4, 5 -> abilityFilterEnabled
@@ -260,16 +282,7 @@ class EggIncubatorMenu : AbstractContainerMenu {
         override fun mayPlace(stack: ItemStack): Boolean = false
     }
 
-    private class UpgradeSlot(container: Container, slot: Int, x: Int, y: Int) : Slot(container, slot, x, y) {
-        override fun mayPlace(stack: ItemStack): Boolean = isUpgrade(stack)
-
-        companion object {
-            fun isUpgrade(stack: ItemStack): Boolean {
-                return (IncubatorConfig.speedUpgradeEnabled && stack.`is`(ModRegistries.SPEED_UPGRADE.get())) ||
-                        (IncubatorConfig.pcUpgradeEnabled && stack.`is`(ModRegistries.PC_UPGRADE.get())) ||
-                        (IncubatorConfig.filterUpgradeEnabled && stack.`is`(ModRegistries.FILTER_UPGRADE.get())) ||
-                        (IncubatorConfig.analyseUpgradeEnabled && stack.`is`(ModRegistries.ANALYSE_UPGRADE.get()))
-            }
-        }
+    private inner class UpgradeSlot(container: Container, slot: Int, x: Int, y: Int) : Slot(container, slot, x, y) {
+        override fun mayPlace(stack: ItemStack): Boolean = isUpgradeAllowed(stack)
     }
 }

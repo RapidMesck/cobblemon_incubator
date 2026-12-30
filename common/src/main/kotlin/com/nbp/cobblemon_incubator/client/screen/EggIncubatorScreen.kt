@@ -217,6 +217,14 @@ class EggIncubatorScreen(menu: EggIncubatorMenu, inventory: Inventory, title: Co
                 height = PORTRAIT_SIZE
             )
             modelWidget?.render(guiGraphics, mouseX, mouseY, partialTick)
+        } else {
+            guiGraphics.fill(
+                left + PORTRAIT_X,
+                top + PORTRAIT_Y,
+                left + PORTRAIT_X + PORTRAIT_SIZE,
+                top + PORTRAIT_Y + PORTRAIT_SIZE,
+                0xFF2F2F2F.toInt()
+            )
         }
 
         renderEggProgress(guiGraphics, left, top)
@@ -225,14 +233,16 @@ class EggIncubatorScreen(menu: EggIncubatorMenu, inventory: Inventory, title: Co
 
     override fun renderLabels(guiGraphics: GuiGraphics, mouseX: Int, mouseY: Int) {
         drawPcText(guiGraphics, title, 172.5F, 12F, centered = true, shadow = true)
-        drawPcText(
-            guiGraphics,
-            Component.translatable("gui.cobblemon_incubator.filter.title"),
-            283.5F,
-            12F,
-            centered = true,
-            shadow = true
-        )
+        if (menu.filterUpgradeEnabled) {
+            drawPcText(
+                guiGraphics,
+                Component.translatable("gui.cobblemon_incubator.filter.title"),
+                283.5F,
+                12F,
+                centered = true,
+                shadow = true
+            )
+        }
         drawPcText(guiGraphics, playerInventoryTitle, 172F, 111F, centered = true, shadow = true)
 
         renderEggInfo(guiGraphics)
@@ -289,49 +299,52 @@ class EggIncubatorScreen(menu: EggIncubatorMenu, inventory: Inventory, title: Co
     }
 
     private fun renderEggInfo(guiGraphics: GuiGraphics) {
-        val properties = eggProperties()
-        if (properties == null) {
+        if (!menu.hasAnyDisplayEnabled) return
+        if (menu.inputStack.isEmpty) {
             drawPcText(guiGraphics, Component.translatable("gui.cobblemon_incubator.no_egg"), 5F, 12F, shadow = true)
             return
         }
 
-        if (menu.showSpecies || menu.showGender) {
-            val nameText = Component.empty()
-            val isShiny = properties.shiny == true
-            if (isShiny && menu.showSpecies) nameText.append("★ ")
-            if (menu.showSpecies) nameText.append(displayName(properties.species).fit(14))
-            if (menu.showGender) {
-                genderSymbol(CobbreedingCompat.resolveGenderName(properties))?.let {
-                    if (menu.showSpecies) nameText.append(" ")
-                    nameText.append(it)
+        val properties = eggProperties()
+        if (properties != null) {
+            if (menu.showSpecies || menu.showGender) {
+                val nameText = Component.empty()
+                val isShiny = properties.shiny == true
+                if (isShiny && menu.showSpecies) nameText.append("★ ")
+                if (menu.showSpecies) nameText.append(displayName(properties.species).fit(14))
+                if (menu.showGender) {
+                    genderSymbol(CobbreedingCompat.resolveGenderName(properties))?.let {
+                        if (menu.showSpecies) nameText.append(" ")
+                        nameText.append(it)
+                    }
                 }
+                val nameColor = if (isShiny && menu.showSpecies) 0xFFD700 else 0xFFFFFF
+                drawPcText(guiGraphics, nameText, 5F, 12F, shadow = true, colour = nameColor)
             }
-            val nameColor = if (isShiny) 0xFFD700 else 0xFFFFFF
-            drawPcText(guiGraphics, nameText, 5F, 12F, shadow = true, colour = nameColor)
-        }
-        if (menu.showNature) {
-            drawSmallText(guiGraphics, Component.translatable("gui.cobblemon_incubator.label.nature"), 38.5F, 98F, centered = true)
-            drawSmallText(
-                guiGraphics,
-                Component.literal(displayName(properties.nature).fit(13)),
-                38.5F,
-                105F,
-                centered = true
-            )
-        }
-        if (menu.showAbility) {
-            drawSmallText(guiGraphics, Component.translatable("gui.cobblemon_incubator.label.ability"), 38.5F, 115F, centered = true)
-            drawSmallText(
-                guiGraphics,
-                Component.literal(displayName(properties.ability).fit(13)),
-                38.5F,
-                122F,
-                centered = true
-            )
+            if (menu.showNature) {
+                drawSmallText(guiGraphics, Component.translatable("gui.cobblemon_incubator.label.nature"), 38.5F, 98F, centered = true)
+                drawSmallText(
+                    guiGraphics,
+                    Component.literal(displayName(properties.nature).fit(13)),
+                    38.5F,
+                    105F,
+                    centered = true
+                )
+            }
+            if (menu.showAbility) {
+                drawSmallText(guiGraphics, Component.translatable("gui.cobblemon_incubator.label.ability"), 38.5F, 115F, centered = true)
+                drawSmallText(
+                    guiGraphics,
+                    Component.literal(displayName(properties.ability).fit(13)),
+                    38.5F,
+                    122F,
+                    centered = true
+                )
+            }
         }
 
         if (menu.showIvs) {
-            val ivs = properties.ivs
+            val ivs = properties?.ivs
             if (ivs != null) {
                 renderIvChart(guiGraphics, ivs)
             } else {
@@ -348,6 +361,7 @@ class EggIncubatorScreen(menu: EggIncubatorMenu, inventory: Inventory, title: Co
     }
 
     private fun renderFilterLabels(guiGraphics: GuiGraphics) {
+        if (!menu.filterUpgradeEnabled) return
         if (menu.filterStack.isEmpty) {
             drawPcText(
                 guiGraphics,
@@ -526,7 +540,7 @@ class EggIncubatorScreen(menu: EggIncubatorMenu, inventory: Inventory, title: Co
     }
 
     private fun refreshDynamicControls() {
-        val hasFilter = !menu.filterStack.isEmpty
+        val hasFilter = !menu.filterStack.isEmpty && menu.hasAnyFilterEnabled
         for (button in filterButtons) button.active = hasFilter
 
         val config = menu.filterConfig
@@ -588,14 +602,28 @@ class EggIncubatorScreen(menu: EggIncubatorMenu, inventory: Inventory, title: Co
         minPerfectIvsSelectButton.visible =
             hasFilter && menu.minPerfectIvsFilterEnabled && (normalMode || openSelect == OpenSelect.MIN_PERFECT_IVS)
 
-        speciesButton.setPosition(leftPos + 274, topPos + if (openSelect == OpenSelect.SPECIES) 31 else 48)
-        natureSelectButton.setPosition(leftPos + 274, topPos + if (openSelect == OpenSelect.NATURE) 31 else 65)
-        abilitySelectButton.setPosition(leftPos + 274, topPos + if (openSelect == OpenSelect.ABILITY) 31 else 82)
-        genderSelectButton.setPosition(leftPos + 274, topPos + if (openSelect == OpenSelect.GENDER) 31 else 99)
-        minPerfectIvsSelectButton.setPosition(
-            leftPos + 274,
-            topPos + if (openSelect == OpenSelect.MIN_PERFECT_IVS) 31 else 116
-        )
+        if (normalMode) {
+            var nextY = topPos + 48
+            val selectorButtons = listOf(
+                speciesButton,
+                natureSelectButton,
+                abilitySelectButton,
+                genderSelectButton,
+                minPerfectIvsSelectButton
+            )
+            for (button in selectorButtons) {
+                if (button.visible) {
+                    button.setPosition(leftPos + 274, nextY)
+                    nextY += 17
+                }
+            }
+        } else {
+            speciesButton.setPosition(leftPos + 274, topPos + 31)
+            natureSelectButton.setPosition(leftPos + 274, topPos + 31)
+            abilitySelectButton.setPosition(leftPos + 274, topPos + 31)
+            genderSelectButton.setPosition(leftPos + 274, topPos + 31)
+            minPerfectIvsSelectButton.setPosition(leftPos + 274, topPos + 31)
+        }
 
         val ivVisible = hasFilter && normalMode && menu.ivFilterEnabled
         ivPrevButton.visible = ivVisible
